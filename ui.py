@@ -19,8 +19,8 @@ class BRUSHMAKER_PT_sidebar_panel(bpy.types.Panel):
 
     @classmethod
     def poll(cls, context):
-        # Brushes are primarily configured for Sculpting Mode
-        return context.mode == 'SCULPT'
+        # Sculpt for brush usage, Edit Mesh for Stamp face selection
+        return context.mode in {'SCULPT', 'EDIT_MESH'}
 
     def draw(self, context):
         layout = self.layout
@@ -155,7 +155,7 @@ class BRUSHMAKER_PT_sidebar_panel(bpy.types.Panel):
                 col_empty.label(text="Select a directory and scan")
                 col_empty.label(text="to start building brushes.")
         
-        else: # 'PROCEDURAL' Tab
+        elif scene.brush_maker_tab == 'PROCEDURAL':
             # Check for directory path validation
             col = layout.column(align=True)
             col.label(text="Output Directory (Save target):", icon='FOLDER_REDIRECT')
@@ -222,44 +222,130 @@ class BRUSHMAKER_PT_sidebar_panel(bpy.types.Panel):
 
             layout.separator()
 
-            # Brush settings to apply to this generated brush
-            box_brush_settings = layout.box()
-            box_brush_settings.label(text="Target Brush Settings", icon='TOOL_SETTINGS')
-            
-            col_b_naming = box_brush_settings.column(align=True)
-            col_b_naming.prop(settings, "brush_prefix")
-            col_b_naming.prop(settings, "brush_type")
-            col_b_naming.prop(settings, "stroke_method")
-            col_b_naming.prop(settings, "map_mode")
-            col_b_naming.prop(settings, "falloff_preset")
-            
-            col_b_sliders = box_brush_settings.column(align=True)
-            row_str = col_b_sliders.row(align=True)
-            row_str.prop(settings, "strength")
-            row_str.prop(settings, "use_strength_pressure", text="", icon='STYLUS_PRESSURE')
-            
-            row_sz = col_b_sliders.row(align=True)
-            row_sz.prop(settings, "size")
-            row_sz.prop(settings, "use_size_pressure", text="", icon='STYLUS_PRESSURE')
-            
-            box_b_asset = box_brush_settings.box()
-            box_b_asset.label(text="Asset Browser Settings", icon='ASSET_MANAGER')
-            box_b_asset.prop(settings, "mark_as_asset")
-            if settings.mark_as_asset:
-                box_b_asset.prop(settings, "asset_library")
-                if settings.asset_library != 'LOCAL':
-                    box_b_asset.prop(settings, "asset_catalog")
-                    
+            self._draw_target_brush_settings(layout, settings)
+
             layout.separator()
-            
+
             # Generate operator
             row_exec = layout.row()
             row_exec.scale_y = 1.8
             row_exec.operator(
-                "brushmaker.generate_procedural_alpha", 
-                text="Generate Procedural Brush", 
+                "brushmaker.generate_procedural_alpha",
+                text="Generate Procedural Brush",
                 icon='BRUSH_DATA'
             )
+
+        else:  # 'STAMP' Tab
+            self._draw_stamp_tab(layout, context, scene, settings)
+
+    def _draw_target_brush_settings(self, layout, settings):
+        """Shared 'Target Brush Settings' box used by the Procedural and Stamp tabs."""
+        box = layout.box()
+        box.label(text="Target Brush Settings", icon='TOOL_SETTINGS')
+
+        col_naming = box.column(align=True)
+        col_naming.prop(settings, "brush_prefix")
+        col_naming.prop(settings, "brush_type")
+        col_naming.prop(settings, "stroke_method")
+        col_naming.prop(settings, "map_mode")
+        col_naming.prop(settings, "falloff_preset")
+
+        col_sliders = box.column(align=True)
+        row_str = col_sliders.row(align=True)
+        row_str.prop(settings, "strength")
+        row_str.prop(settings, "use_strength_pressure", text="", icon='STYLUS_PRESSURE')
+
+        row_sz = col_sliders.row(align=True)
+        row_sz.prop(settings, "size")
+        row_sz.prop(settings, "use_size_pressure", text="", icon='STYLUS_PRESSURE')
+
+        box_asset = box.box()
+        box_asset.label(text="Asset Browser Settings", icon='ASSET_MANAGER')
+        box_asset.prop(settings, "mark_as_asset")
+        if settings.mark_as_asset:
+            box_asset.prop(settings, "asset_library")
+            if settings.asset_library != 'LOCAL':
+                box_asset.prop(settings, "asset_catalog")
+
+    def _draw_stamp_tab(self, layout, context, scene, settings):
+        """Capture a heightmap alpha from a selected mesh surface."""
+        # Output directory (shared with the other tabs)
+        col = layout.column(align=True)
+        col.label(text="Output Directory (Save target):", icon='FOLDER_REDIRECT')
+        col.prop(settings, "directory_path", text="")
+        if not settings.directory_path:
+            box_warn = col.box()
+            box_warn.alert = True
+            box_warn.label(text="Please select an output folder first.", icon='ERROR')
+            return
+
+        layout.separator()
+
+        # Active object / selection guidance
+        obj = context.active_object
+        box_src = layout.box()
+        box_src.label(text="Capture Source", icon='MESH_DATA')
+        if not obj or obj.type != 'MESH':
+            box_src.label(text="Select a mesh object.", icon='ERROR')
+            return
+
+        box_src.label(text=f"Object: {obj.name}", icon='OBJECT_DATA')
+        n_sel = sum(1 for p in obj.data.polygons if p.select)
+        if n_sel > 0:
+            box_src.label(text=f"{n_sel} selected faces", icon='FACESEL')
+        else:
+            box_src.label(text="No faces selected — whole object", icon='INFO')
+        box_src.label(text="Tip: select faces in Edit Mode,", icon='BLANK1')
+        box_src.label(text="then return here to capture.", icon='BLANK1')
+
+        layout.separator()
+
+        # Capture settings
+        box_cap = layout.box()
+        box_cap.label(text="Capture Settings", icon='MOD_DISPLACE')
+        box_cap.prop(settings, "stamp_alpha_name")
+        box_cap.prop(settings, "stamp_resolution")
+        box_cap.prop(settings, "stamp_padding")
+
+        col_post = box_cap.column(align=True)
+        col_post.prop(settings, "stamp_contrast")
+        col_post.prop(settings, "stamp_brightness")
+        col_post.prop(settings, "stamp_invert")
+
+        box_fade = box_cap.box()
+        box_fade.label(text="Radial Vignette (Soft Edges)", icon='SPHERECURVE')
+        box_fade.prop(settings, "stamp_use_radial_fade")
+        if settings.stamp_use_radial_fade:
+            box_fade.prop(settings, "stamp_radial_fade_power")
+
+        layout.separator()
+
+        # Result preview (populated after a capture)
+        box_preview = layout.box()
+        box_preview.label(text="Last Capture", icon='TEXTURE')
+        pcoll = _op._preview_collections.get("stamp")
+        if pcoll and "preview" in pcoll:
+            row_img = box_preview.row()
+            row_img.alignment = 'CENTER'
+            row_img.template_icon(icon_value=pcoll["preview"].icon_id, scale=8.0)
+        else:
+            col_hint = box_preview.column(align=True)
+            col_hint.alignment = 'CENTER'
+            col_hint.label(text="No capture yet.", icon='INFO')
+
+        layout.separator()
+
+        self._draw_target_brush_settings(layout, settings)
+
+        layout.separator()
+
+        row_exec = layout.row()
+        row_exec.scale_y = 1.8
+        row_exec.operator(
+            "brushmaker.capture_stamp",
+            text="Capture Stamp & Create Brush",
+            icon='BRUSH_DATA'
+        )
 
 
 def register():

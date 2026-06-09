@@ -8,8 +8,10 @@ Rather than manually importing textures, setting up brush types, defining fallof
 
 ### Key Features
 
-*   **Procedural Alpha Generator:** Design custom noise and math patterns (Perlin Noise, Voronoi Cells, soft Turbulence, Sine Stripes, Radial Gradients) directly in Blender. Fine-tune scale, contrast, brightness, inversion, and edge fade.
-*   **Soft Edge Vignettes:** Automatically applies a smooth radial vignette fade (configurable power) to procedural textures so they blend seamlessly into the sculpt mesh surface without harsh box edges.
+*   **Procedural Alpha Generator:** Design custom noise and math patterns directly in Blender — Perlin Noise, Turbulence, Voronoi Cells, Cracks, Bumps/Nodules, Pores/Skin, Scales, Bricks/Tiles, Hair/Fiber, Waves/Rings, Scratches/Claws, Diamond/Floor, and Radial Gradients. Fine-tune scale, detail, contrast, brightness, inversion, and edge fade.
+*   **Live Preview:** Procedural patterns render a live 128px thumbnail that updates automatically as you tweak any parameter, so you always see what you are building before committing.
+*   **Surface Stamp (Heightmap Capture):** Select faces on a scanned/sculpted mesh and bake their surface height into an alpha + brush via raycasting — ideal for reusing real cracks, pores, and details captured from photogrammetry models.
+*   **Soft Edge Vignettes:** Automatically applies a smooth radial vignette fade (configurable power) to procedural and stamp textures so they blend seamlessly into the sculpt mesh surface without harsh box edges.
 *   **Batch Scanning:** Scan an entire folder for alpha textures (`.png`, `.jpg`, `.jpeg`, `.tga`, `.tiff`, `.tif`, `.exr`, `.psd`, `.bmp`).
 *   **Interactive File Selection:** Scan results populate a list with checkboxes, letting you choose exactly which alphas to load.
 *   **Dynamic Asset System Integration:** Generates brushes and automatically marks them as Asset Browser assets.
@@ -74,10 +76,10 @@ This generates a `.zip` file named `brush_maker-1.0.0.zip` ready for distributio
 
 ## How to Use
 
-1. Enter **Sculpt Mode** in the 3D Viewport.
+1. Enter **Sculpt Mode** (or **Edit Mode**, required for the Stamp tab) in the 3D Viewport.
 2. Open the Sidebar by pressing **`N`** on your keyboard.
 3. Click on the **Brush Maker** tab.
-4. Select one of the two tabs at the top of the panel:
+4. Select one of the three tabs at the top of the panel:
 
 ### Tab 1: Import Files
 1. Set the path to your **Alphas Folder** containing your texture images.
@@ -89,9 +91,17 @@ This generates a `.zip` file named `brush_maker-1.0.0.zip` ready for distributio
 ### Tab 2: Procedural Generator
 1. Ensure you have an **Output Directory** selected (the folder where the generated PNG will be written).
 2. Set the **Alpha Name** (e.g. `My_Rock_Noise`).
-3. Choose a **Pattern Type** (Noise, Voronoi, Turbulence, Stripes, or Radial Gradient) and **Resolution**.
-4. Adjust pattern parameters: **Scale / Freq**, layered **Detail/Octaves** (for turbulence), **Contrast**, **Brightness**, and **Inversion**.
+3. Choose a **Pattern Type** (Noise, Turbulence, Voronoi, Cracks, Bumps, Pores, Scales, Bricks, Hair, Waves, Scratches, Diamond, or Radial Gradient) and **Resolution**.
+4. Adjust pattern parameters: **Scale / Freq**, **Detail** (octaves / waviness / mortar / ring sharpness / scratch count depending on pattern), **Contrast**, **Brightness**, and **Inversion**. The **Live Preview** updates automatically.
 5. Enable **Radial Edge Fade** (recommended) and adjust the **Fade Power** exponent to control how wide the center of the brush stamp is.
 6. Configure the target **Brush Settings** below.
 7. Click **Generate Procedural Brush**. The texture PNG is created and saved, the scanned file list updates, and the brush is registered and configured instantly as a new asset!
+
+### Tab 3: Stamp (Surface Heightmap Capture)
+1. In **Edit Mode**, select the faces of the surface detail you want to capture (e.g. a cracked area of a scanned rock). Leave nothing selected to capture the whole object.
+2. With the **Brush Maker** sidebar open, go to the **Stamp** tab. It shows the active object and how many faces are selected.
+3. Ensure an **Output Directory** is set.
+4. Set the **Alpha Name** and **Resolution** (each pixel casts one ray, so 256 is a good balance; 512+ is slower).
+5. Adjust **Border Padding** (margin around the selection), **Contrast**, **Brightness**, and **Invert Height** (enable to turn recesses like cracks into carving strokes). Optionally enable **Radial Edge Fade**.
+6. Click **Capture Stamp & Create Brush**. The addon raycasts the selected surface along its average normal, bakes the height into a PNG alpha, shows the result in **Last Capture**, and creates the configured brush as an asset.
 

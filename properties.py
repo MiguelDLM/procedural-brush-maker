@@ -280,6 +280,69 @@ class BrushMakerSettings(bpy.types.PropertyGroup):
         description="Exponent curve of the radial fade. Higher values keep the center wider"
     )
 
+    # --- Surface Stamp (Heightmap Capture) Settings ---
+    stamp_alpha_name: bpy.props.StringProperty(
+        name="Alpha Name",
+        default="Stamp_Alpha",
+        description="Base name for the captured stamp alpha file"
+    )
+
+    stamp_resolution: bpy.props.EnumProperty(
+        name="Resolution",
+        items=[
+            ('128', "128 x 128", "Low resolution (very fast capture)"),
+            ('256', "256 x 256", "Medium resolution (balanced — recommended)"),
+            ('512', "512 x 512", "High resolution (slow — many raycasts)"),
+            ('1024', "1024 x 1024", "Very high resolution (very slow)"),
+        ],
+        default='256',
+        description="Sample grid resolution. Each pixel casts one ray, so higher values are much slower"
+    )
+
+    stamp_padding: bpy.props.FloatProperty(
+        name="Border Padding",
+        default=1.1,
+        min=1.0,
+        max=2.0,
+        description="Extra margin around the selection bounds (1.0 = tight, 2.0 = double the area)"
+    )
+
+    stamp_contrast: bpy.props.FloatProperty(
+        name="Contrast",
+        default=1.0,
+        min=0.1,
+        max=10.0,
+        description="Contrast multiplier applied to the captured height values"
+    )
+
+    stamp_brightness: bpy.props.FloatProperty(
+        name="Brightness",
+        default=0.0,
+        min=-1.0,
+        max=1.0,
+        description="Offset added to the captured height values"
+    )
+
+    stamp_invert: bpy.props.BoolProperty(
+        name="Invert Height",
+        default=False,
+        description="Invert the heightmap (recesses become raised — useful for carving cracks/pores)"
+    )
+
+    stamp_use_radial_fade: bpy.props.BoolProperty(
+        name="Radial Edge Fade",
+        default=True,
+        description="Fade the captured alpha to transparent toward the edges"
+    )
+
+    stamp_radial_fade_power: bpy.props.FloatProperty(
+        name="Fade Power",
+        default=2.0,
+        min=0.5,
+        max=10.0,
+        description="Exponent curve of the radial fade. Higher values keep the center wider"
+    )
+
 
 def register():
     bpy.utils.register_class(BrushMakerFileItem)
@@ -290,8 +353,9 @@ def register():
     bpy.types.Scene.brush_maker_tab = bpy.props.EnumProperty(
         name="Tab",
         items=[
-            ('IMPORT', "Import Files", "Import alpha images from a folder"),
-            ('PROCEDURAL', "Procedural Generator", "Generate math/noise textures procedurally"),
+            ('IMPORT', "Import", "Import alpha images from a folder"),
+            ('PROCEDURAL', "Procedural", "Generate math/noise textures procedurally"),
+            ('STAMP', "Stamp", "Bake a heightmap alpha from a selected mesh surface"),
         ],
         default='IMPORT'
     )

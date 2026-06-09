@@ -131,6 +131,34 @@ def _generate_proc_pixels(res, pattern, scale, detail, contrast, brightness, inv
             pixels[idx + 3] = alpha_val
     return pixels
 
+
+def _save_image_and_make_brush(context, img, file_name, filepath):
+    """Save an image datablock to disk then scan + generate a brush from it.
+
+    Returns (ok, message). Temporarily isolates the new file in the scan list so
+    only that one alpha becomes a brush, then restores the previous selection.
+    """
+    try:
+        img.filepath_raw = filepath
+        img.file_format = 'PNG'
+        img.save()
+    except Exception as save_err:
+        return False, f"Failed to save image file: {save_err}"
+
+    bpy.ops.brushmaker.scan_directory()
+
+    files_list = context.scene.brush_maker_files
+    for item in files_list:
+        item.selected = (item.name == file_name)
+
+    bpy.ops.brushmaker.generate_brushes()
+
+    for item in files_list:
+        item.selected = True
+
+    return True, f"Alpha saved to: {file_name}"
+
+
 class BRUSHMAKER_OT_scan_directory(bpy.types.Operator):
     """Scan the configured directory for compatible alpha textures"""
     bl_idname = "brushmaker.scan_directory"
@@ -296,32 +324,32 @@ class BRUSHMAKER_OT_generate_brushes(bpy.types.Operator):
                     except Exception as e:
                         print(f"BrushMaker: brush.{attr} failed: {e}")
 
-                # 4. Handle Assets and Libraries (Blender 4.3/5.0+)
-                if mark_as_asset:
-                    if not brush.asset_data:
-                        brush.asset_mark()
-                    
-                    # Try to assign custom preview thumbnail from the alpha texture path
-                    try:
-                        with context.temp_override(id=brush):
-                            bpy.ops.ed.lib_id_load_custom_preview(filepath=filepath)
-                    except Exception as preview_err:
-                        print(f"Could not load custom thumbnail for {brush_name}: {preview_err}")
+            # 4. Handle Assets and Libraries (Blender 4.3/5.0+)
+            if mark_as_asset:
+                if not brush.asset_data:
+                    brush.asset_mark()
 
-                    # If user chose an external asset library, save it there
-                    if asset_library != 'LOCAL':
-                        try:
-                            # Save to asset library using Blender 4.3+ operator
-                            # First, set this brush as active so the operator can target it
-                            context.tool_settings.sculpt.brush = brush
-                            
-                            bpy.ops.brush.asset_save_as(
-                                name=brush.name,
-                                asset_library_reference=asset_library,
-                                catalog_path=asset_catalog if asset_catalog else "Brushes"
-                            )
-                        except Exception as save_err:
-                            self.report({'WARNING'}, f"Failed to save brush '{brush_name}' to library '{asset_library}': {str(save_err)}. Kept as local asset.")
+                # Try to assign custom preview thumbnail from the alpha texture path
+                try:
+                    with context.temp_override(id=brush):
+                        bpy.ops.ed.lib_id_load_custom_preview(filepath=filepath)
+                except Exception as preview_err:
+                    print(f"Could not load custom thumbnail for {brush_name}: {preview_err}")
+
+                # If user chose an external asset library, save it there
+                if asset_library != 'LOCAL':
+                    try:
+                        # Save to asset library using Blender 4.3+ operator
+                        # First, set this brush as active so the operator can target it
+                        context.tool_settings.sculpt.brush = brush
+
+                        bpy.ops.brush.asset_save_as(
+                            name=brush.name,
+                            asset_library_reference=asset_library,
+                            catalog_path=asset_catalog if asset_catalog else "Brushes"
+                        )
+                    except Exception as save_err:
+                        self.report({'WARNING'}, f"Failed to save brush '{brush_name}' to library '{asset_library}': {str(save_err)}. Kept as local asset.")
 
             created_count += 1
 
@@ -412,30 +440,13 @@ class BRUSHMAKER_OT_generate_procedural_alpha(bpy.types.Operator):
         img = bpy.data.images.new(img_name, width=res, height=res, alpha=True)
 
         img.pixels = _generate_proc_pixels(res, pattern, scale, detail, contrast, brightness, invert, use_fade, fade_power)
-        
-        try:
-            img.filepath_raw = filepath
-            img.file_format = 'PNG'
-            img.save()
-            self.report({'INFO'}, f"Procedural Alpha saved to: {file_name}")
-        except Exception as save_err:
-            self.report({'ERROR'}, f"Failed to save image file: {str(save_err)}")
+
+        ok, msg = _save_image_and_make_brush(context, img, file_name, filepath)
+        if not ok:
+            self.report({'ERROR'}, msg)
             return {'CANCELLED'}
 
-        bpy.ops.brushmaker.scan_directory()
-
-        files_list = context.scene.brush_maker_files
-        for item in files_list:
-            if item.name == file_name:
-                item.selected = True
-            else:
-                item.selected = False
-
-        bpy.ops.brushmaker.generate_brushes()
-        
-        for item in files_list:
-            item.selected = True
-
+        self.report({'INFO'}, f"Procedural {msg}")
         return {'FINISHED'}
 
 
@@ -476,9 +487,200 @@ class BRUSHMAKER_OT_preview_procedural(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def _capture_height_pixels(context, obj, res, contrast, brightness, invert,
+                           use_fade, fade_power, padding):
+    """Raycast a grid over the selected faces of obj and bake a heightmap.
+
+    Projects a flat square grid along the average normal of the selected faces
+    (or all faces if none are selected) and records the surface height at each
+    sample. Returns (pixels, message) or (None, error_message).
+    """
+    mesh = obj.data
+    mw = obj.matrix_world
+    normal_mat = mw.to_3x3().inverted().transposed()
+
+    sel_polys = [p for p in mesh.polygons if p.select]
+    if not sel_polys:
+        sel_polys = list(mesh.polygons)
+    if not sel_polys:
+        return None, "Object has no faces to capture."
+
+    sel_indices = {p.index for p in sel_polys}
+
+    # Collect world-space vertices of the selected faces and the average normal
+    vert_ids = set()
+    avg_n = Vector((0.0, 0.0, 0.0))
+    for p in sel_polys:
+        avg_n += (normal_mat @ p.normal)
+        for vid in p.vertices:
+            vert_ids.add(vid)
+
+    if avg_n.length < 1e-6:
+        avg_n = Vector((0.0, 0.0, 1.0))
+    N = avg_n.normalized()
+
+    pts = [mw @ mesh.vertices[vid].co for vid in vert_ids]
+    center = sum(pts, Vector((0.0, 0.0, 0.0))) / len(pts)
+
+    # Orthonormal tangent basis perpendicular to N
+    ref = Vector((0.0, 0.0, 1.0)) if abs(N.z) < 0.9 else Vector((1.0, 0.0, 0.0))
+    T = ref.cross(N).normalized()
+    B = N.cross(T).normalized()
+
+    us = [(p - center).dot(T) for p in pts]
+    vs = [(p - center).dot(B) for p in pts]
+    hs = [(p - center).dot(N) for p in pts]
+    half = max(max(us) - min(us), max(vs) - min(vs)) * 0.5 * max(padding, 1.0)
+    if half < 1e-6:
+        return None, "Selected region is too small to capture."
+
+    min_h, max_h = min(hs), max(hs)
+    extent_h = max_h - min_h
+    margin = max(half, extent_h, 1e-4) * 0.5 + 1e-4
+    origin_h = max_h + margin
+    ray_dist = (origin_h - min_h) + margin
+
+    depsgraph = context.evaluated_depsgraph_get()
+    # Polygon indices only line up with the original mesh when topology is unchanged
+    eval_obj = obj.evaluated_get(depsgraph)
+    can_filter = len(eval_obj.data.polygons) == len(mesh.polygons)
+
+    neg_N = -N
+    heights = [None] * (res * res)
+    hit_min = float('inf')
+    hit_max = float('-inf')
+
+    for y in range(res):
+        v = ((y + 0.5) / res * 2.0 - 1.0) * half
+        row_base = center + B * v + N * origin_h
+        for x in range(res):
+            u = ((x + 0.5) / res * 2.0 - 1.0) * half
+            origin = row_base + T * u
+            result, location, _, index, hobj, _ = context.scene.ray_cast(
+                depsgraph, origin, neg_N, distance=ray_dist)
+            if not result or hobj is None or hobj.original != obj:
+                continue
+            if can_filter and index not in sel_indices:
+                continue
+            h = (location - center).dot(N)
+            heights[y * res + x] = h
+            if h < hit_min:
+                hit_min = h
+            if h > hit_max:
+                hit_max = h
+
+    if hit_max <= hit_min:
+        return None, "No surface was hit. Try facing the selection toward its normal."
+
+    h_range = hit_max - hit_min
+    pixels = [0.0] * (res * res * 4)
+    for y in range(res):
+        ny = (y + 0.5) / res * 2.0 - 1.0
+        for x in range(res):
+            idx = y * res + x
+            h = heights[idx]
+            pidx = idx * 4
+            if h is None:
+                continue  # background stays black + transparent
+            val = (h - hit_min) / h_range
+            val = (val - 0.5) * contrast + 0.5 + brightness
+            val = min(max(val, 0.0), 1.0)
+            if invert:
+                val = 1.0 - val
+            alpha_val = 1.0
+            if use_fade:
+                nx = (x + 0.5) / res * 2.0 - 1.0
+                dist = math.sqrt(nx * nx + ny * ny)
+                fade = 0.0 if dist >= 1.0 else max(0.0, 1.0 - math.pow(dist, fade_power))
+                val *= fade
+                alpha_val = fade
+            pixels[pidx] = val
+            pixels[pidx + 1] = val
+            pixels[pidx + 2] = val
+            pixels[pidx + 3] = alpha_val
+
+    return pixels, "ok"
+
+
+class BRUSHMAKER_OT_capture_stamp(bpy.types.Operator):
+    """Bake a heightmap alpha from the selected faces of the active mesh"""
+    bl_idname = "brushmaker.capture_stamp"
+    bl_label = "Capture Stamp from Surface"
+    bl_description = ("Raycast the selected faces of the active object to bake a "
+                      "heightmap alpha and create a sculpt brush from it")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        settings = context.scene.brush_maker_settings
+        obj = context.active_object
+        return bool(settings and settings.directory_path
+                    and obj and obj.type == 'MESH')
+
+    def execute(self, context):
+        settings = context.scene.brush_maker_settings
+        directory = bpy.path.abspath(settings.directory_path)
+        if not os.path.isdir(directory):
+            self.report({'ERROR'}, f"Directory does not exist: {directory}")
+            return {'CANCELLED'}
+
+        obj = context.active_object
+        res = int(settings.stamp_resolution)
+
+        # Flush live Edit-Mode selection/geometry into obj.data so polygon
+        # .select flags are current before we read them.
+        if obj.mode == 'EDIT':
+            obj.update_from_editmode()
+
+        context.window.cursor_set('WAIT')
+        try:
+            pixels, msg = _capture_height_pixels(
+                context, obj, res,
+                settings.stamp_contrast,
+                settings.stamp_brightness,
+                settings.stamp_invert,
+                settings.stamp_use_radial_fade,
+                settings.stamp_radial_fade_power,
+                settings.stamp_padding,
+            )
+        finally:
+            context.window.cursor_set('DEFAULT')
+
+        if pixels is None:
+            self.report({'ERROR'}, msg)
+            return {'CANCELLED'}
+
+        alpha_name = settings.stamp_alpha_name.strip() or "Stamp_Alpha"
+        file_name = f"{alpha_name}.png"
+        filepath = os.path.join(directory, file_name)
+
+        img_name = f"BM_Stamp_{alpha_name}"
+        img = bpy.data.images.get(img_name)
+        if img:
+            bpy.data.images.remove(img)
+        img = bpy.data.images.new(img_name, width=res, height=res, alpha=True)
+        img.pixels = pixels
+
+        # Update the stamp preview thumbnail
+        pcoll = _preview_collections.get("stamp")
+        if pcoll is not None:
+            thumb = pcoll.get("preview") or pcoll.new("preview")
+            thumb.image_size = (res, res)
+            thumb.image_pixels_float[:] = pixels
+
+        ok, fmsg = _save_image_and_make_brush(context, img, file_name, filepath)
+        if not ok:
+            self.report({'ERROR'}, fmsg)
+            return {'CANCELLED'}
+
+        self.report({'INFO'}, f"Stamp {fmsg}")
+        return {'FINISHED'}
+
+
 def register():
     _preview_collections["proc"] = bpy.utils.previews.new()
     _preview_collections["import"] = bpy.utils.previews.new()
+    _preview_collections["stamp"] = bpy.utils.previews.new()
 
     bpy.utils.register_class(BRUSHMAKER_OT_scan_directory)
     bpy.utils.register_class(BRUSHMAKER_OT_generate_brushes)
@@ -487,8 +689,10 @@ def register():
     bpy.utils.register_class(BRUSHMAKER_OT_invert_selection)
     bpy.utils.register_class(BRUSHMAKER_OT_generate_procedural_alpha)
     bpy.utils.register_class(BRUSHMAKER_OT_preview_procedural)
+    bpy.utils.register_class(BRUSHMAKER_OT_capture_stamp)
 
 def unregister():
+    bpy.utils.unregister_class(BRUSHMAKER_OT_capture_stamp)
     bpy.utils.unregister_class(BRUSHMAKER_OT_preview_procedural)
     bpy.utils.unregister_class(BRUSHMAKER_OT_generate_procedural_alpha)
     bpy.utils.unregister_class(BRUSHMAKER_OT_invert_selection)
