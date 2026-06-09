@@ -339,6 +339,16 @@ class BrushMakerSettings(bpy.types.PropertyGroup):
         description="Invert the heightmap (recesses become raised — useful for carving cracks/pores)"
     )
 
+    stamp_edge_smooth: bpy.props.FloatProperty(
+        name="Edge Smoothing",
+        default=0.15,
+        min=0.0,
+        max=1.0,
+        subtype='FACTOR',
+        description="Feather the captured silhouette edge inward so the stamp blends "
+                    "smoothly instead of ending in a hard line (0 = off)"
+    )
+
     stamp_use_radial_fade: bpy.props.BoolProperty(
         name="Radial Edge Fade",
         default=True,

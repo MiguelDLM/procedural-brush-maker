@@ -510,6 +510,73 @@ def _resolve_region_faces(obj, source):
     return visible, "ok"
 
 
+_SQRT2 = math.sqrt(2.0)
+
+
+def _compute_edge_feather(heights, res, feather_px):
+    """Per-pixel feather factor (0..1) that ramps inward from the captured
+    silhouette edge, so the stamp blends out instead of ending in a hard line.
+
+    Uses a two-pass chamfer distance transform: background pixels (no surface
+    hit) are distance 0; hit pixels store their distance to the nearest
+    background pixel. The distance is mapped through smoothstep over feather_px.
+    """
+    n = res * res
+    INF = float('inf')
+    dist = [0.0 if heights[i] is None else INF for i in range(n)]
+
+    # Forward pass: top-left -> bottom-right
+    for y in range(res):
+        ybase = y * res
+        for x in range(res):
+            i = ybase + x
+            d = dist[i]
+            if d == 0.0:
+                continue
+            if x > 0 and dist[i - 1] + 1.0 < d:
+                d = dist[i - 1] + 1.0
+            if y > 0:
+                if dist[i - res] + 1.0 < d:
+                    d = dist[i - res] + 1.0
+                if x > 0 and dist[i - res - 1] + _SQRT2 < d:
+                    d = dist[i - res - 1] + _SQRT2
+                if x < res - 1 and dist[i - res + 1] + _SQRT2 < d:
+                    d = dist[i - res + 1] + _SQRT2
+            dist[i] = d
+
+    # Backward pass: bottom-right -> top-left
+    for y in range(res - 1, -1, -1):
+        ybase = y * res
+        for x in range(res - 1, -1, -1):
+            i = ybase + x
+            d = dist[i]
+            if d == 0.0:
+                continue
+            if x < res - 1 and dist[i + 1] + 1.0 < d:
+                d = dist[i + 1] + 1.0
+            if y < res - 1:
+                if dist[i + res] + 1.0 < d:
+                    d = dist[i + res] + 1.0
+                if x < res - 1 and dist[i + res + 1] + _SQRT2 < d:
+                    d = dist[i + res + 1] + _SQRT2
+                if x > 0 and dist[i + res - 1] + _SQRT2 < d:
+                    d = dist[i + res - 1] + _SQRT2
+            dist[i] = d
+
+    inv = 1.0 / feather_px
+    feather = [0.0] * n
+    for i in range(n):
+        d = dist[i]
+        if d <= 0.0:
+            continue
+        if d >= feather_px:
+            feather[i] = 1.0
+        else:
+            t = d * inv
+            feather[i] = t * t * (3.0 - 2.0 * t)  # smoothstep
+    return feather
+
+
 class BRUSHMAKER_OT_capture_stamp(bpy.types.Operator):
     """Bake a heightmap alpha from a mesh surface region (Face Set or selection)"""
     bl_idname = "brushmaker.capture_stamp"
@@ -654,6 +721,12 @@ class BRUSHMAKER_OT_capture_stamp(bpy.types.Operator):
         hit_min = self._hit_min
         h_range = self._hit_max - self._hit_min
 
+        # Soften the captured silhouette edge so it blends instead of cutting off
+        feather = None
+        if s.stamp_edge_smooth > 0.0:
+            feather_px = max(1.0, s.stamp_edge_smooth * res * 0.25)
+            feather = _compute_edge_feather(heights, res, feather_px)
+
         pixels = [0.0] * (res * res * 4)
         for y in range(res):
             ny = (y + 0.5) / res * 2.0 - 1.0
@@ -668,17 +741,18 @@ class BRUSHMAKER_OT_capture_stamp(bpy.types.Operator):
                 val = min(max(val, 0.0), 1.0)
                 if invert:
                     val = 1.0 - val
-                alpha_val = 1.0
+                mult = 1.0
                 if use_fade:
                     nx = (x + 0.5) / res * 2.0 - 1.0
                     dist = math.sqrt(nx * nx + ny * ny)
-                    fade = 0.0 if dist >= 1.0 else max(0.0, 1.0 - math.pow(dist, fade_power))
-                    val *= fade
-                    alpha_val = fade
+                    mult *= 0.0 if dist >= 1.0 else max(0.0, 1.0 - math.pow(dist, fade_power))
+                if feather is not None:
+                    mult *= feather[idx]
+                val *= mult
                 pixels[pidx] = val
                 pixels[pidx + 1] = val
                 pixels[pidx + 2] = val
-                pixels[pidx + 3] = alpha_val
+                pixels[pidx + 3] = mult
 
         alpha_name = s.stamp_alpha_name.strip() or "Stamp_Alpha"
         file_name = f"{alpha_name}.png"

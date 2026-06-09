@@ -106,6 +106,6 @@ Capture real surface detail from a scanned/sculpted mesh into an alpha + brush. 
 Then:
 1. Ensure an **Output Directory** is set.
 2. Set the **Alpha Name** and **Resolution** (each pixel casts one ray; 256 is a good balance, 512+ is slower).
-3. Adjust **Border Padding** (margin around the region), **Contrast**, **Brightness**, and **Invert Height** (enable to turn recesses like cracks into carving strokes). Optionally enable **Radial Edge Fade**.
+3. Adjust **Border Padding** (margin around the region), **Contrast**, **Brightness**, **Edge Smoothing** (feathers the captured silhouette inward so the stamp blends instead of ending in a hard line), and **Invert Height** (enable to turn recesses like cracks into carving strokes). Optionally enable **Radial Edge Fade**.
 4. Click **Capture Stamp & Create Brush**. The capture runs **in the background** (the UI stays responsive and a progress percentage shows in the header — press **ESC** to cancel). It raycasts the region along its average normal using a BVH tree, bakes the height into a PNG alpha, shows the result in **Last Capture**, and creates the configured brush as an asset.
 

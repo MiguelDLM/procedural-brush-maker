@@ -321,6 +321,7 @@ class BRUSHMAKER_PT_sidebar_panel(bpy.types.Panel):
         col_post = box_cap.column(align=True)
         col_post.prop(settings, "stamp_contrast")
         col_post.prop(settings, "stamp_brightness")
+        col_post.prop(settings, "stamp_edge_smooth")
         col_post.prop(settings, "stamp_invert")
 
         box_fade = box_cap.box()
