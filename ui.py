@@ -281,7 +281,7 @@ class BRUSHMAKER_PT_sidebar_panel(bpy.types.Panel):
 
         layout.separator()
 
-        # Active object / selection guidance
+        # Active object / region guidance
         obj = context.active_object
         box_src = layout.box()
         box_src.label(text="Capture Source", icon='MESH_DATA')
@@ -290,13 +290,24 @@ class BRUSHMAKER_PT_sidebar_panel(bpy.types.Panel):
             return
 
         box_src.label(text=f"Object: {obj.name}", icon='OBJECT_DATA')
-        n_sel = sum(1 for p in obj.data.polygons if p.select)
-        if n_sel > 0:
-            box_src.label(text=f"{n_sel} selected faces", icon='FACESEL')
-        else:
-            box_src.label(text="No faces selected — whole object", icon='INFO')
-        box_src.label(text="Tip: select faces in Edit Mode,", icon='BLANK1')
-        box_src.label(text="then return here to capture.", icon='BLANK1')
+        box_src.prop(settings, "stamp_region_source", text="")
+
+        if settings.stamp_region_source == 'SELECTION':
+            n_sel = sum(1 for p in obj.data.polygons if p.select)
+            if n_sel > 0:
+                box_src.label(text=f"{n_sel} selected faces", icon='FACESEL')
+            else:
+                box_src.label(text="No faces selected yet.", icon='ERROR')
+            box_src.label(text="Select faces in Edit Mode.", icon='BLANK1')
+        else:  # VISIBLE
+            n_vis = sum(1 for p in obj.data.polygons if not p.hide)
+            n_tot = len(obj.data.polygons)
+            if n_vis < n_tot:
+                box_src.label(text=f"{n_vis} visible faces (isolated)", icon='HIDE_OFF')
+            else:
+                box_src.label(text="Nothing isolated — whole object.", icon='INFO')
+            box_src.label(text="In Sculpt: make a Face Set,", icon='BLANK1')
+            box_src.label(text="hover it and press H to isolate.", icon='BLANK1')
 
         layout.separator()
 

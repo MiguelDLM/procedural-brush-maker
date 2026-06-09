@@ -281,6 +281,16 @@ class BrushMakerSettings(bpy.types.PropertyGroup):
     )
 
     # --- Surface Stamp (Heightmap Capture) Settings ---
+    stamp_region_source: bpy.props.EnumProperty(
+        name="Region Source",
+        items=[
+            ('VISIBLE', "Visible / Face Set", "Capture the currently visible faces. In Sculpt Mode, isolate a Face Set (hover and press H) to capture just that region"),
+            ('SELECTION', "Face Selection", "Capture the faces selected in Edit Mode"),
+        ],
+        default='VISIBLE',
+        description="How to choose which faces of the active mesh are captured"
+    )
+
     stamp_alpha_name: bpy.props.StringProperty(
         name="Alpha Name",
         default="Stamp_Alpha",

@@ -98,10 +98,14 @@ This generates a `.zip` file named `brush_maker-1.0.0.zip` ready for distributio
 7. Click **Generate Procedural Brush**. The texture PNG is created and saved, the scanned file list updates, and the brush is registered and configured instantly as a new asset!
 
 ### Tab 3: Stamp (Surface Heightmap Capture)
-1. In **Edit Mode**, select the faces of the surface detail you want to capture (e.g. a cracked area of a scanned rock). Leave nothing selected to capture the whole object.
-2. With the **Brush Maker** sidebar open, go to the **Stamp** tab. It shows the active object and how many faces are selected.
-3. Ensure an **Output Directory** is set.
-4. Set the **Alpha Name** and **Resolution** (each pixel casts one ray, so 256 is a good balance; 512+ is slower).
-5. Adjust **Border Padding** (margin around the selection), **Contrast**, **Brightness**, and **Invert Height** (enable to turn recesses like cracks into carving strokes). Optionally enable **Radial Edge Fade**.
-6. Click **Capture Stamp & Create Brush**. The addon raycasts the selected surface along its average normal, bakes the height into a PNG alpha, shows the result in **Last Capture**, and creates the configured brush as an asset.
+Capture real surface detail from a scanned/sculpted mesh into an alpha + brush. Choose a **Region Source**:
+
+*   **Visible / Face Set (Sculpt Mode, recommended):** Create a Face Set over the detail you want (menu **Face Sets ▸ Init Face Sets**, with options like *From Masked*, *By Normals*, etc.), hover over it and press **H** to isolate it (hiding the rest). Only the visible faces are captured. If nothing is isolated, the whole object is captured.
+*   **Face Selection (Edit Mode):** Select faces in Edit Mode; those faces are captured.
+
+Then:
+1. Ensure an **Output Directory** is set.
+2. Set the **Alpha Name** and **Resolution** (each pixel casts one ray; 256 is a good balance, 512+ is slower).
+3. Adjust **Border Padding** (margin around the region), **Contrast**, **Brightness**, and **Invert Height** (enable to turn recesses like cracks into carving strokes). Optionally enable **Radial Edge Fade**.
+4. Click **Capture Stamp & Create Brush**. The capture runs **in the background** (the UI stays responsive and a progress percentage shows in the header — press **ESC** to cancel). It raycasts the region along its average normal using a BVH tree, bakes the height into a PNG alpha, shows the result in **Last Capture**, and creates the configured brush as an asset.
 

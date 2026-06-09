@@ -5,9 +5,9 @@ import re
 import math
 import mathutils
 from mathutils import Vector, noise
+from mathutils.bvhtree import BVHTree
 
 _preview_collections = {}
-_import_preview_path = ""
 
 
 def _generate_proc_pixels(res, pattern, scale, detail, contrast, brightness, invert, use_fade, fade_power):
@@ -487,128 +487,39 @@ class BRUSHMAKER_OT_preview_procedural(bpy.types.Operator):
         return {'FINISHED'}
 
 
-def _capture_height_pixels(context, obj, res, contrast, brightness, invert,
-                           use_fade, fade_power, padding):
-    """Raycast a grid over the selected faces of obj and bake a heightmap.
+def _resolve_region_faces(obj, source):
+    """Return (polygon_index_list, message).
 
-    Projects a flat square grid along the average normal of the selected faces
-    (or all faces if none are selected) and records the surface height at each
-    sample. Returns (pixels, message) or (None, error_message).
+    'SELECTION' uses Edit-Mode face selection; 'VISIBLE' uses the currently
+    visible faces (Sculpt-Mode Face Set isolation hides the rest). An empty
+    list signals an error described by the message.
     """
     mesh = obj.data
-    mw = obj.matrix_world
-    normal_mat = mw.to_3x3().inverted().transposed()
+    if source == 'SELECTION':
+        idxs = [p.index for p in mesh.polygons if p.select]
+        if not idxs:
+            return [], "No faces selected. Select faces in Edit Mode, or use the Visible source."
+        return idxs, "ok"
 
-    sel_polys = [p for p in mesh.polygons if p.select]
-    if not sel_polys:
-        sel_polys = list(mesh.polygons)
-    if not sel_polys:
-        return None, "Object has no faces to capture."
-
-    sel_indices = {p.index for p in sel_polys}
-
-    # Collect world-space vertices of the selected faces and the average normal
-    vert_ids = set()
-    avg_n = Vector((0.0, 0.0, 0.0))
-    for p in sel_polys:
-        avg_n += (normal_mat @ p.normal)
-        for vid in p.vertices:
-            vert_ids.add(vid)
-
-    if avg_n.length < 1e-6:
-        avg_n = Vector((0.0, 0.0, 1.0))
-    N = avg_n.normalized()
-
-    pts = [mw @ mesh.vertices[vid].co for vid in vert_ids]
-    center = sum(pts, Vector((0.0, 0.0, 0.0))) / len(pts)
-
-    # Orthonormal tangent basis perpendicular to N
-    ref = Vector((0.0, 0.0, 1.0)) if abs(N.z) < 0.9 else Vector((1.0, 0.0, 0.0))
-    T = ref.cross(N).normalized()
-    B = N.cross(T).normalized()
-
-    us = [(p - center).dot(T) for p in pts]
-    vs = [(p - center).dot(B) for p in pts]
-    hs = [(p - center).dot(N) for p in pts]
-    half = max(max(us) - min(us), max(vs) - min(vs)) * 0.5 * max(padding, 1.0)
-    if half < 1e-6:
-        return None, "Selected region is too small to capture."
-
-    min_h, max_h = min(hs), max(hs)
-    extent_h = max_h - min_h
-    margin = max(half, extent_h, 1e-4) * 0.5 + 1e-4
-    origin_h = max_h + margin
-    ray_dist = (origin_h - min_h) + margin
-
-    depsgraph = context.evaluated_depsgraph_get()
-    # Polygon indices only line up with the original mesh when topology is unchanged
-    eval_obj = obj.evaluated_get(depsgraph)
-    can_filter = len(eval_obj.data.polygons) == len(mesh.polygons)
-
-    neg_N = -N
-    heights = [None] * (res * res)
-    hit_min = float('inf')
-    hit_max = float('-inf')
-
-    for y in range(res):
-        v = ((y + 0.5) / res * 2.0 - 1.0) * half
-        row_base = center + B * v + N * origin_h
-        for x in range(res):
-            u = ((x + 0.5) / res * 2.0 - 1.0) * half
-            origin = row_base + T * u
-            result, location, _, index, hobj, _ = context.scene.ray_cast(
-                depsgraph, origin, neg_N, distance=ray_dist)
-            if not result or hobj is None or hobj.original != obj:
-                continue
-            if can_filter and index not in sel_indices:
-                continue
-            h = (location - center).dot(N)
-            heights[y * res + x] = h
-            if h < hit_min:
-                hit_min = h
-            if h > hit_max:
-                hit_max = h
-
-    if hit_max <= hit_min:
-        return None, "No surface was hit. Try facing the selection toward its normal."
-
-    h_range = hit_max - hit_min
-    pixels = [0.0] * (res * res * 4)
-    for y in range(res):
-        ny = (y + 0.5) / res * 2.0 - 1.0
-        for x in range(res):
-            idx = y * res + x
-            h = heights[idx]
-            pidx = idx * 4
-            if h is None:
-                continue  # background stays black + transparent
-            val = (h - hit_min) / h_range
-            val = (val - 0.5) * contrast + 0.5 + brightness
-            val = min(max(val, 0.0), 1.0)
-            if invert:
-                val = 1.0 - val
-            alpha_val = 1.0
-            if use_fade:
-                nx = (x + 0.5) / res * 2.0 - 1.0
-                dist = math.sqrt(nx * nx + ny * ny)
-                fade = 0.0 if dist >= 1.0 else max(0.0, 1.0 - math.pow(dist, fade_power))
-                val *= fade
-                alpha_val = fade
-            pixels[pidx] = val
-            pixels[pidx + 1] = val
-            pixels[pidx + 2] = val
-            pixels[pidx + 3] = alpha_val
-
-    return pixels, "ok"
+    # VISIBLE
+    visible = [p.index for p in mesh.polygons if not p.hide]
+    if not visible:
+        return [], "All faces are hidden — nothing to capture."
+    if len(visible) == len(mesh.polygons):
+        return visible, "whole"  # nothing isolated: capturing the whole object
+    return visible, "ok"
 
 
 class BRUSHMAKER_OT_capture_stamp(bpy.types.Operator):
-    """Bake a heightmap alpha from the selected faces of the active mesh"""
+    """Bake a heightmap alpha from a mesh surface region (Face Set or selection)"""
     bl_idname = "brushmaker.capture_stamp"
     bl_label = "Capture Stamp from Surface"
-    bl_description = ("Raycast the selected faces of the active object to bake a "
-                      "heightmap alpha and create a sculpt brush from it")
+    bl_description = ("Raycast a mesh surface region to bake a heightmap alpha and "
+                      "create a sculpt brush from it. Runs in the background so the "
+                      "UI stays responsive (press ESC to cancel)")
     bl_options = {'REGISTER', 'UNDO'}
+
+    _timer = None
 
     @classmethod
     def poll(cls, context):
@@ -617,42 +528,161 @@ class BRUSHMAKER_OT_capture_stamp(bpy.types.Operator):
         return bool(settings and settings.directory_path
                     and obj and obj.type == 'MESH')
 
-    def execute(self, context):
+    # ---- Setup: build the BVH + projection basis, allocate the height buffer ----
+    def _setup(self, context):
         settings = context.scene.brush_maker_settings
         directory = bpy.path.abspath(settings.directory_path)
         if not os.path.isdir(directory):
-            self.report({'ERROR'}, f"Directory does not exist: {directory}")
-            return {'CANCELLED'}
+            return False, f"Directory does not exist: {directory}"
 
         obj = context.active_object
-        res = int(settings.stamp_resolution)
-
-        # Flush live Edit-Mode selection/geometry into obj.data so polygon
-        # .select flags are current before we read them.
+        # Flush live Edit-Mode selection/geometry so flags are current
         if obj.mode == 'EDIT':
             obj.update_from_editmode()
+        mesh = obj.data
 
-        context.window.cursor_set('WAIT')
+        face_idxs, rmsg = _resolve_region_faces(obj, settings.stamp_region_source)
+        if not face_idxs:
+            return False, rmsg
+
+        mw = obj.matrix_world
+        normal_mat = mw.to_3x3().inverted().transposed()
+
+        # Build a compact world-space copy of just the region (cheap for large scans)
+        vmap = {}
+        verts = []
+        polys = []
+        avg_n = Vector((0.0, 0.0, 0.0))
+        for i in face_idxs:
+            p = mesh.polygons[i]
+            avg_n += (normal_mat @ p.normal)
+            local = []
+            for vid in p.vertices:
+                ci = vmap.get(vid)
+                if ci is None:
+                    ci = len(verts)
+                    vmap[vid] = ci
+                    verts.append(mw @ mesh.vertices[vid].co)
+                local.append(ci)
+            polys.append(tuple(local))
+
+        if not verts:
+            return False, "Region has no geometry to capture."
+
+        if avg_n.length < 1e-6:
+            avg_n = Vector((0.0, 0.0, 1.0))
+        N = avg_n.normalized()
+
+        center = sum(verts, Vector((0.0, 0.0, 0.0))) / len(verts)
+        ref = Vector((0.0, 0.0, 1.0)) if abs(N.z) < 0.9 else Vector((1.0, 0.0, 0.0))
+        T = ref.cross(N).normalized()
+        B = N.cross(T).normalized()
+
+        us = [(p - center).dot(T) for p in verts]
+        vs = [(p - center).dot(B) for p in verts]
+        hs = [(p - center).dot(N) for p in verts]
+        half = max(max(us) - min(us), max(vs) - min(vs)) * 0.5 * max(settings.stamp_padding, 1.0)
+        if half < 1e-6:
+            return False, "Region is too small to capture."
+
+        min_h, max_h = min(hs), max(hs)
+        extent_h = max_h - min_h
+        margin = max(half, extent_h, 1e-4) * 0.5 + 1e-4
+        origin_h = max_h + margin
+
         try:
-            pixels, msg = _capture_height_pixels(
-                context, obj, res,
-                settings.stamp_contrast,
-                settings.stamp_brightness,
-                settings.stamp_invert,
-                settings.stamp_use_radial_fade,
-                settings.stamp_radial_fade_power,
-                settings.stamp_padding,
-            )
-        finally:
-            context.window.cursor_set('DEFAULT')
+            bvh = BVHTree.FromPolygons(verts, polys, all_triangles=False, epsilon=0.0)
+        except Exception as e:
+            return False, f"Failed to build BVH tree: {e}"
 
-        if pixels is None:
-            self.report({'ERROR'}, msg)
-            return {'CANCELLED'}
+        res = int(settings.stamp_resolution)
+        self._settings = settings
+        self._directory = directory
+        self._res = res
+        self._bvh = bvh
+        self._N, self._T, self._B = N, T, B
+        self._center = center
+        self._origin_h = origin_h
+        self._ray_dist = (origin_h - min_h) + margin
+        self._half = half
+        self._heights = [None] * (res * res)
+        self._hit_min = float('inf')
+        self._hit_max = float('-inf')
+        self._row = 0
+        # Cast roughly this many rays per timer tick to stay responsive
+        self._batch_rows = max(1, 6000 // res)
+        self._whole = (rmsg == "whole")
+        return True, "ok"
 
-        alpha_name = settings.stamp_alpha_name.strip() or "Stamp_Alpha"
+    # ---- Cast one band of rows of the sample grid ----
+    def _process_rows(self, n_rows):
+        res = self._res
+        bvh = self._bvh
+        N, T, B = self._N, self._T, self._B
+        center, origin_h, ray_dist, half = self._center, self._origin_h, self._ray_dist, self._half
+        neg_N = -N
+        heights = self._heights
+        hit_min, hit_max = self._hit_min, self._hit_max
+
+        end = min(self._row + n_rows, res)
+        for y in range(self._row, end):
+            v = ((y + 0.5) / res * 2.0 - 1.0) * half
+            row_base = center + B * v + N * origin_h
+            base = y * res
+            for x in range(res):
+                u = ((x + 0.5) / res * 2.0 - 1.0) * half
+                loc, _, _, _ = bvh.ray_cast(row_base + T * u, neg_N, ray_dist)
+                if loc is None:
+                    continue
+                h = (loc - center).dot(N)
+                heights[base + x] = h
+                if h < hit_min:
+                    hit_min = h
+                if h > hit_max:
+                    hit_max = h
+        self._row = end
+        self._hit_min, self._hit_max = hit_min, hit_max
+
+    # ---- Convert the height buffer into an image + brush ----
+    def _build_and_save(self, context):
+        s = self._settings
+        res = self._res
+        contrast, brightness = s.stamp_contrast, s.stamp_brightness
+        invert = s.stamp_invert
+        use_fade, fade_power = s.stamp_use_radial_fade, s.stamp_radial_fade_power
+        heights = self._heights
+        hit_min = self._hit_min
+        h_range = self._hit_max - self._hit_min
+
+        pixels = [0.0] * (res * res * 4)
+        for y in range(res):
+            ny = (y + 0.5) / res * 2.0 - 1.0
+            for x in range(res):
+                idx = y * res + x
+                h = heights[idx]
+                pidx = idx * 4
+                if h is None:
+                    continue  # background stays black + transparent
+                val = (h - hit_min) / h_range
+                val = (val - 0.5) * contrast + 0.5 + brightness
+                val = min(max(val, 0.0), 1.0)
+                if invert:
+                    val = 1.0 - val
+                alpha_val = 1.0
+                if use_fade:
+                    nx = (x + 0.5) / res * 2.0 - 1.0
+                    dist = math.sqrt(nx * nx + ny * ny)
+                    fade = 0.0 if dist >= 1.0 else max(0.0, 1.0 - math.pow(dist, fade_power))
+                    val *= fade
+                    alpha_val = fade
+                pixels[pidx] = val
+                pixels[pidx + 1] = val
+                pixels[pidx + 2] = val
+                pixels[pidx + 3] = alpha_val
+
+        alpha_name = s.stamp_alpha_name.strip() or "Stamp_Alpha"
         file_name = f"{alpha_name}.png"
-        filepath = os.path.join(directory, file_name)
+        filepath = os.path.join(self._directory, file_name)
 
         img_name = f"BM_Stamp_{alpha_name}"
         img = bpy.data.images.get(img_name)
@@ -661,20 +691,77 @@ class BRUSHMAKER_OT_capture_stamp(bpy.types.Operator):
         img = bpy.data.images.new(img_name, width=res, height=res, alpha=True)
         img.pixels = pixels
 
-        # Update the stamp preview thumbnail
         pcoll = _preview_collections.get("stamp")
         if pcoll is not None:
             thumb = pcoll.get("preview") or pcoll.new("preview")
             thumb.image_size = (res, res)
             thumb.image_pixels_float[:] = pixels
 
-        ok, fmsg = _save_image_and_make_brush(context, img, file_name, filepath)
+        return _save_image_and_make_brush(context, img, file_name, filepath)
+
+    def _cleanup(self, context):
+        wm = context.window_manager
+        if self._timer is not None:
+            wm.event_timer_remove(self._timer)
+            self._timer = None
+        try:
+            wm.progress_end()
+        except Exception:
+            pass
+        try:
+            context.workspace.status_text_set(None)
+        except Exception:
+            pass
+
+    def _finish(self, context):
+        self._cleanup(context)
+        if self._hit_max <= self._hit_min:
+            self.report({'ERROR'}, "No surface was hit. Check the region faces and their normals.")
+            return {'CANCELLED'}
+        ok, fmsg = self._build_and_save(context)
         if not ok:
             self.report({'ERROR'}, fmsg)
             return {'CANCELLED'}
-
-        self.report({'INFO'}, f"Stamp {fmsg}")
+        note = " (whole object — isolate a Face Set for a smaller region)" if self._whole else ""
+        self.report({'INFO'}, f"Stamp {fmsg}{note}")
         return {'FINISHED'}
+
+    # ---- Entry points ----
+    def execute(self, context):
+        # Non-interactive path (scripting): run synchronously
+        ok, msg = self._setup(context)
+        if not ok:
+            self.report({'ERROR'}, msg)
+            return {'CANCELLED'}
+        while self._row < self._res:
+            self._process_rows(self._res)
+        return self._finish(context)
+
+    def invoke(self, context, event):
+        ok, msg = self._setup(context)
+        if not ok:
+            self.report({'ERROR'}, msg)
+            return {'CANCELLED'}
+        wm = context.window_manager
+        wm.progress_begin(0, self._res)
+        self._timer = wm.event_timer_add(0.01, window=context.window)
+        wm.modal_handler_add(self)
+        context.workspace.status_text_set("Capturing stamp… (ESC to cancel)")
+        return {'RUNNING_MODAL'}
+
+    def modal(self, context, event):
+        if event.type in {'ESC', 'RIGHTMOUSE'}:
+            self._cleanup(context)
+            self.report({'WARNING'}, "Stamp capture cancelled.")
+            return {'CANCELLED'}
+        if event.type == 'TIMER':
+            self._process_rows(self._batch_rows)
+            context.window_manager.progress_update(self._row)
+            pct = int(self._row / self._res * 100)
+            context.workspace.status_text_set(f"Capturing stamp… {pct}%  (ESC to cancel)")
+            if self._row >= self._res:
+                return self._finish(context)
+        return {'RUNNING_MODAL'}
 
 
 def register():
