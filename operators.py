@@ -1,0 +1,424 @@
+import bpy
+import bpy.utils.previews
+import os
+import re
+import math
+import mathutils
+from mathutils import Vector, noise
+
+_preview_collections = {}
+
+
+def _generate_proc_pixels(res, pattern, scale, detail, contrast, brightness, invert, use_fade, fade_power):
+    pixels = [0.0] * (res * res * 4)
+    half_res = res / 2.0
+    for y in range(res):
+        for x in range(res):
+            nx = (x - half_res) / half_res
+            ny = (y - half_res) / half_res
+            dist = math.sqrt(nx * nx + ny * ny)
+            coord_x = nx * scale
+            coord_y = ny * scale
+            pos_vec = Vector((coord_x, coord_y, 0.0))
+            val = 0.5
+            if pattern == 'NOISE':
+                val = (noise.noise(pos_vec) + 1.0) / 2.0
+            elif pattern == 'VORONOI':
+                try:
+                    distances, _ = noise.voronoi(pos_vec)
+                    val = min(max(distances[0], 0.0), 1.0)
+                except Exception:
+                    val = 0.0
+            elif pattern == 'TURBULENCE':
+                val = noise.turbulence(pos_vec, detail, False)
+            elif pattern == 'STRIPES':
+                val_x = (math.sin(coord_x * 2.0) + 1.0) / 2.0
+                val_y = (math.sin(coord_y * 2.0) + 1.0) / 2.0
+                val = (val_x + val_y) / 2.0
+            elif pattern == 'GRADIENT':
+                val = 1.0 - min(dist, 1.0)
+            val = (val - 0.5) * contrast + 0.5 + brightness
+            val = min(max(val, 0.0), 1.0)
+            if invert:
+                val = 1.0 - val
+            alpha_val = 1.0
+            if use_fade:
+                fade = 0.0 if dist >= 1.0 else max(0.0, 1.0 - math.pow(dist, fade_power))
+                val *= fade
+                alpha_val = fade
+            idx = (y * res + x) * 4
+            pixels[idx] = val
+            pixels[idx + 1] = val
+            pixels[idx + 2] = val
+            pixels[idx + 3] = alpha_val
+    return pixels
+
+class BRUSHMAKER_OT_scan_directory(bpy.types.Operator):
+    """Scan the configured directory for compatible alpha textures"""
+    bl_idname = "brushmaker.scan_directory"
+    bl_label = "Scan Folder"
+    bl_description = "Scan the directory for compatible alpha image files"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        settings = context.scene.brush_maker_settings
+        return settings and settings.directory_path
+
+    def execute(self, context):
+        settings = context.scene.brush_maker_settings
+        directory = bpy.path.abspath(settings.directory_path)
+
+        if not os.path.isdir(directory):
+            self.report({'ERROR'}, f"Directory does not exist: {directory}")
+            return {'CANCELLED'}
+
+        # Clear existing list
+        context.scene.brush_maker_files.clear()
+
+        # Supported image extensions
+        valid_exts = {'.png', '.jpg', '.jpeg', '.tga', '.tiff', '.tif', '.exr', '.psd', '.bmp'}
+        
+        # Scan and sort files
+        try:
+            files = []
+            for f in os.listdir(directory):
+                ext = os.path.splitext(f)[1].lower()
+                if ext in valid_exts:
+                    files.append(f)
+            
+            files.sort()
+            
+            for file_name in files:
+                item = context.scene.brush_maker_files.add()
+                # Store full file path and nice display name
+                item.name = file_name
+                item.filepath = os.path.join(directory, file_name)
+                item.selected = True
+
+            self.report({'INFO'}, f"Scan complete. Found {len(files)} alpha texture files.")
+            return {'FINISHED'}
+
+        except Exception as e:
+            self.report({'ERROR'}, f"Failed to scan directory: {str(e)}")
+            return {'CANCELLED'}
+
+
+class BRUSHMAKER_OT_generate_brushes(bpy.types.Operator):
+    """Generate brushes from selected files in the scanned list"""
+    bl_idname = "brushmaker.generate_brushes"
+    bl_label = "Generate Brushes"
+    bl_description = "Batch generate sculpt brushes from selected alpha files"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return len(context.scene.brush_maker_files) > 0 and any(item.selected for item in context.scene.brush_maker_files)
+
+    def execute(self, context):
+        settings = context.scene.brush_maker_settings
+        files_list = context.scene.brush_maker_files
+        
+        selected_items = [item for item in files_list if item.selected]
+        if not selected_items:
+            self.report({'WARNING'}, "No alpha files selected.")
+            return {'CANCELLED'}
+
+        created_count = 0
+        skipped_count = 0
+
+        # Retrieve settings
+        brush_type = settings.brush_type
+        stroke_method = settings.stroke_method
+        map_mode = settings.map_mode
+        spacing = settings.spacing
+        strength = settings.strength
+        use_strength_pressure = settings.use_strength_pressure
+        size = settings.size
+        use_size_pressure = settings.use_size_pressure
+        falloff_preset = settings.falloff_preset
+        mark_as_asset = settings.mark_as_asset
+        asset_library = settings.asset_library
+        asset_catalog = settings.asset_catalog.strip()
+
+        for item in selected_items:
+            filepath = bpy.path.abspath(item.filepath)
+            if not os.path.exists(filepath):
+                self.report({'WARNING'}, f"File not found, skipping: {item.name}")
+                skipped_count += 1
+                continue
+
+            # Determine Brush Name
+            if settings.use_filename_as_name:
+                base_name = os.path.splitext(item.name)[0]
+                # Clean up name (replace underscores/dashes with spaces, capitalize)
+                clean_name = base_name.replace('_', ' ').replace('-', ' ').title()
+                # Remove extra spaces
+                clean_name = re.sub(r'\s+', ' ', clean_name).strip()
+            else:
+                clean_name = "Alpha"
+
+            brush_name = f"{settings.brush_prefix}{clean_name}"
+
+            # --- Core creation (abort item on failure) ---
+            try:
+                img = bpy.data.images.load(filepath, check_existing=True)
+
+                tex_name = f"Tex_{brush_name}"
+                texture = bpy.data.textures.get(tex_name)
+                if not texture:
+                    texture = bpy.data.textures.new(name=tex_name, type='IMAGE')
+                texture.image = img
+                texture.use_alpha = True
+
+                brush = bpy.data.brushes.get(brush_name)
+                if not brush:
+                    brush = bpy.data.brushes.new(name=brush_name, mode='SCULPT')
+            except Exception as e:
+                self.report({'ERROR'}, f"Failed to create brush '{brush_name}': {e}")
+                skipped_count += 1
+                continue
+
+            # --- Configuration (each setting fails independently) ---
+            if hasattr(brush, "sculpt_brush_type"):
+                try:
+                    brush.sculpt_brush_type = brush_type
+                except Exception as e:
+                    print(f"BrushMaker: sculpt_brush_type failed: {e}")
+            elif hasattr(brush, "sculpt_tool"):
+                try:
+                    brush.sculpt_tool = brush_type
+                except Exception as e:
+                    print(f"BrushMaker: sculpt_tool failed: {e}")
+
+            try:
+                brush.texture = texture
+            except Exception as e:
+                print(f"BrushMaker: brush.texture failed: {e}")
+
+            try:
+                slot = brush.texture_slot
+                if slot is not None:
+                    slot.map_mode = map_mode
+            except Exception as e:
+                print(f"BrushMaker: texture_slot.map_mode failed: {e}")
+
+            for attr, val in [
+                ('stroke_method', stroke_method),
+                ('spacing', spacing),
+                ('strength', strength),
+                ('size', size),
+                ('curve_preset', falloff_preset),
+                ('use_strength_pressure', use_strength_pressure),
+                ('use_size_pressure', use_size_pressure),
+            ]:
+                if hasattr(brush, attr):
+                    try:
+                        setattr(brush, attr, val)
+                    except Exception as e:
+                        print(f"BrushMaker: brush.{attr} failed: {e}")
+
+                # 4. Handle Assets and Libraries (Blender 4.3/5.0+)
+                if mark_as_asset:
+                    if not brush.asset_data:
+                        brush.asset_mark()
+                    
+                    # Try to assign custom preview thumbnail from the alpha texture path
+                    try:
+                        with context.temp_override(id=brush):
+                            bpy.ops.ed.lib_id_load_custom_preview(filepath=filepath)
+                    except Exception as preview_err:
+                        print(f"Could not load custom thumbnail for {brush_name}: {preview_err}")
+
+                    # If user chose an external asset library, save it there
+                    if asset_library != 'LOCAL':
+                        try:
+                            # Save to asset library using Blender 4.3+ operator
+                            # First, set this brush as active so the operator can target it
+                            context.tool_settings.sculpt.brush = brush
+                            
+                            bpy.ops.brush.asset_save_as(
+                                name=brush.name,
+                                asset_library_reference=asset_library,
+                                catalog_path=asset_catalog if asset_catalog else "Brushes"
+                            )
+                        except Exception as save_err:
+                            self.report({'WARNING'}, f"Failed to save brush '{brush_name}' to library '{asset_library}': {str(save_err)}. Kept as local asset.")
+
+            created_count += 1
+
+        self.report({'INFO'}, f"Successfully created {created_count} brushes. (Skipped: {skipped_count})")
+        return {'FINISHED'}
+
+
+class BRUSHMAKER_OT_select_all(bpy.types.Operator):
+    """Select all files in the scanned list"""
+    bl_idname = "brushmaker.select_all"
+    bl_label = "Select All"
+    bl_description = "Select all scanned files"
+    bl_options = {'INTERNAL'}
+
+    def execute(self, context):
+        for item in context.scene.brush_maker_files:
+            item.selected = True
+        return {'FINISHED'}
+
+
+class BRUSHMAKER_OT_select_none(bpy.types.Operator):
+    """Deselect all files in the scanned list"""
+    bl_idname = "brushmaker.select_none"
+    bl_label = "Select None"
+    bl_description = "Deselect all scanned files"
+    bl_options = {'INTERNAL'}
+
+    def execute(self, context):
+        for item in context.scene.brush_maker_files:
+            item.selected = False
+        return {'FINISHED'}
+
+
+class BRUSHMAKER_OT_invert_selection(bpy.types.Operator):
+    """Invert selection of all files in the scanned list"""
+    bl_idname = "brushmaker.invert_selection"
+    bl_label = "Invert Selection"
+    bl_description = "Invert the selection of scanned files"
+    bl_options = {'INTERNAL'}
+
+    def execute(self, context):
+        for item in context.scene.brush_maker_files:
+            item.selected = not item.selected
+        return {'FINISHED'}
+
+class BRUSHMAKER_OT_generate_procedural_alpha(bpy.types.Operator):
+    """Generate a procedural alpha texture and create a sculpt brush from it"""
+    bl_idname = "brushmaker.generate_procedural_alpha"
+    bl_label = "Generate Procedural Alpha"
+    bl_description = "Generate a procedural texture using mathematical noise and save as an alpha brush"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        settings = context.scene.brush_maker_settings
+        return settings and settings.directory_path
+
+    def execute(self, context):
+        settings = context.scene.brush_maker_settings
+        directory = bpy.path.abspath(settings.directory_path)
+
+        if not os.path.isdir(directory):
+            self.report({'ERROR'}, f"Directory does not exist: {directory}")
+            return {'CANCELLED'}
+
+        res = int(settings.proc_image_resolution)
+        pattern = settings.proc_pattern_type
+        scale = settings.proc_scale
+        detail = settings.proc_detail
+        contrast = settings.proc_contrast
+        brightness = settings.proc_brightness
+        invert = settings.proc_invert
+        use_fade = settings.proc_use_radial_fade
+        fade_power = settings.proc_radial_fade_power
+
+        alpha_name = settings.proc_alpha_name.strip()
+        if not alpha_name:
+            alpha_name = "Procedural_Alpha"
+        
+        file_name = f"{alpha_name}.png"
+        filepath = os.path.join(directory, file_name)
+
+        img_name = f"BM_Proc_{alpha_name}"
+        img = bpy.data.images.get(img_name)
+        if img:
+            bpy.data.images.remove(img)
+        
+        img = bpy.data.images.new(img_name, width=res, height=res, alpha=True)
+
+        img.pixels = _generate_proc_pixels(res, pattern, scale, detail, contrast, brightness, invert, use_fade, fade_power)
+        
+        try:
+            img.filepath_raw = filepath
+            img.file_format = 'PNG'
+            img.save()
+            self.report({'INFO'}, f"Procedural Alpha saved to: {file_name}")
+        except Exception as save_err:
+            self.report({'ERROR'}, f"Failed to save image file: {str(save_err)}")
+            return {'CANCELLED'}
+
+        bpy.ops.brushmaker.scan_directory()
+
+        files_list = context.scene.brush_maker_files
+        for item in files_list:
+            if item.name == file_name:
+                item.selected = True
+            else:
+                item.selected = False
+
+        bpy.ops.brushmaker.generate_brushes()
+        
+        for item in files_list:
+            item.selected = True
+
+        return {'FINISHED'}
+
+
+class BRUSHMAKER_OT_preview_procedural(bpy.types.Operator):
+    """Generate a quick 128px preview of the current procedural pattern"""
+    bl_idname = "brushmaker.preview_procedural"
+    bl_label = "Preview Procedural"
+    bl_description = "Generate a fast 128×128 preview of the current pattern settings"
+    bl_options = {'REGISTER', 'INTERNAL'}
+
+    @classmethod
+    def poll(cls, context):
+        return context.scene.brush_maker_settings is not None
+
+    def execute(self, context):
+        s = context.scene.brush_maker_settings
+        pixels = _generate_proc_pixels(
+            128,
+            s.proc_pattern_type,
+            s.proc_scale,
+            s.proc_detail,
+            s.proc_contrast,
+            s.proc_brightness,
+            s.proc_invert,
+            s.proc_use_radial_fade,
+            s.proc_radial_fade_power,
+        )
+
+        pcoll = _preview_collections.get("proc")
+        if pcoll is not None:
+            if "preview" not in pcoll:
+                thumb = pcoll.new("preview")
+            else:
+                thumb = pcoll["preview"]
+            thumb.image_size = (128, 128)
+            thumb.image_pixels_float[:] = pixels
+
+        return {'FINISHED'}
+
+
+def register():
+    pcoll = bpy.utils.previews.new()
+    _preview_collections["proc"] = pcoll
+
+    bpy.utils.register_class(BRUSHMAKER_OT_scan_directory)
+    bpy.utils.register_class(BRUSHMAKER_OT_generate_brushes)
+    bpy.utils.register_class(BRUSHMAKER_OT_select_all)
+    bpy.utils.register_class(BRUSHMAKER_OT_select_none)
+    bpy.utils.register_class(BRUSHMAKER_OT_invert_selection)
+    bpy.utils.register_class(BRUSHMAKER_OT_generate_procedural_alpha)
+    bpy.utils.register_class(BRUSHMAKER_OT_preview_procedural)
+
+def unregister():
+    bpy.utils.unregister_class(BRUSHMAKER_OT_preview_procedural)
+    bpy.utils.unregister_class(BRUSHMAKER_OT_generate_procedural_alpha)
+    bpy.utils.unregister_class(BRUSHMAKER_OT_invert_selection)
+    bpy.utils.unregister_class(BRUSHMAKER_OT_select_none)
+    bpy.utils.unregister_class(BRUSHMAKER_OT_select_all)
+    bpy.utils.unregister_class(BRUSHMAKER_OT_generate_brushes)
+    bpy.utils.unregister_class(BRUSHMAKER_OT_scan_directory)
+
+    for pcoll in _preview_collections.values():
+        bpy.utils.previews.remove(pcoll)
+    _preview_collections.clear()

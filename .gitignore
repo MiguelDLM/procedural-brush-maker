@@ -1,0 +1,16 @@
+ideas/
+
+# Python cache files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Blender auto-save/backups
+*.blend1
+*.blend2
+*@
+
+# Distribution / Build artifacts
+*.zip
+build/
+dist/

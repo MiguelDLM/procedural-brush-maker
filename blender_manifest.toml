@@ -1,0 +1,16 @@
+schema_version = "1.0.0"
+id = "brush_maker"
+version = "1.0.0"
+name = "Brush Maker"
+tagline = "Automate creating custom sculpt brushes from folders of alpha textures"
+maintainer = "Miguel"
+type = "add-on"
+website = "https://github.com/miguel/brush-maker"
+tags = ["Sculpting", "Painting", "Asset Browser", "Workflow"]
+blender_version_min = "5.0.0"
+license = [
+    "SPDX:GPL-3.0-or-later",
+]
+
+[permissions]
+files = "Load image textures from local directories to create sculpt brushes"
