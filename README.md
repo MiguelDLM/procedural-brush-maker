@@ -98,14 +98,25 @@ This generates a `.zip` file named `brush_maker-1.0.0.zip` ready for distributio
 7. Click **Generate Procedural Brush**. The texture PNG is created and saved, the scanned file list updates, and the brush is registered and configured instantly as a new asset!
 
 ### Tab 3: Stamp (Surface Heightmap Capture)
-Capture real surface detail from a scanned/sculpted mesh into an alpha + brush. Choose a **Region Source**:
+Capture real surface detail from a scanned/sculpted mesh into an alpha + brush.
 
-*   **Visible / Face Set (Sculpt Mode, recommended):** Create a Face Set over the detail you want (menu **Face Sets ▸ Init Face Sets**, with options like *From Masked*, *By Normals*, etc.), hover over it and press **H** to isolate it (hiding the rest). Only the visible faces are captured. If nothing is isolated, the whole object is captured.
-*   **Face Selection (Edit Mode):** Select faces in Edit Mode; those faces are captured.
+**Step-by-step (recommended Face Set workflow):**
+1. Enter **Sculpt Mode** with your scanned/detailed mesh active.
+2. **Create a Face Set over the area you want to capture.** A Face Set is just a named group of faces. Easiest ways:
+   * Paint one with the **Draw Face Sets** tool (in the toolbar, `T`), painting over the cracks/pores/detail; or
+   * Use **Face Sets ▸ Init Face Sets** in the header menu and pick a method (e.g. *Face Set From Visible*, *By Normals*).
+3. **Isolate that Face Set:** hover the mouse over it and press **`H`**. The rest of the mesh hides, leaving only your region visible. (Press `Alt+H` to unhide everything later.)
+4. Open the **N** sidebar ▸ **Brush Maker** ▸ **Stamp** tab. With **Region Source = Visible / Face Set**, the panel shows how many faces are visible (your isolated region).
+5. Set **Projection**:
+   * **Current View (recommended):** orbit the viewport so you are looking **straight at the detail, head-on**. The capture is taken from that camera angle. This always works, even on curved regions.
+   * **Average Normal:** projects along the region's average normal — only reliable for a flat, isolated patch.
+6. Ensure an **Output Directory** is set, then set **Alpha Name** and **Resolution** (256 is a good balance; 512+ is slower).
+7. Adjust **Border Padding**, **Contrast**, **Brightness**, **Edge Smoothing** (feathers the silhouette so the stamp blends instead of ending in a hard line), and **Invert Height** (turns recesses like cracks into carving strokes). Optionally enable **Radial Edge Fade**.
+8. Click **Capture Stamp & Create Brush**. It runs **in the background** (progress % shows in the header, **ESC** cancels), bakes the heightmap to a PNG, shows it in **Last Capture**, and creates the brush as an asset. The report shows the **coverage %**.
 
-Then:
-1. Ensure an **Output Directory** is set.
-2. Set the **Alpha Name** and **Resolution** (each pixel casts one ray; 256 is a good balance, 512+ is slower).
-3. Adjust **Border Padding** (margin around the region), **Contrast**, **Brightness**, **Edge Smoothing** (feathers the captured silhouette inward so the stamp blends instead of ending in a hard line), and **Invert Height** (enable to turn recesses like cracks into carving strokes). Optionally enable **Radial Edge Fade**.
-4. Click **Capture Stamp & Create Brush**. The capture runs **in the background** (the UI stays responsive and a progress percentage shows in the header — press **ESC** to cancel). It raycasts the region along its average normal using a BVH tree, bakes the height into a PNG alpha, shows the result in **Last Capture**, and creates the configured brush as an asset.
+> **Getting just a thin line / streak?** That means the projection is grazing the surface (looking along it instead of at it). Set **Projection = Current View** and orbit so the detail faces you directly. If coverage is under 8% the capture is rejected with a hint instead of producing a bad stamp.
+
+**Region Source** alternatives:
+*   **Visible / Face Set:** captures the currently visible faces (the isolated Face Set). If nothing is isolated, the whole object is captured.
+*   **Face Selection (Edit Mode):** captures the faces selected in Edit Mode.
 

@@ -314,6 +314,9 @@ class BRUSHMAKER_PT_sidebar_panel(bpy.types.Panel):
         # Capture settings
         box_cap = layout.box()
         box_cap.label(text="Capture Settings", icon='MOD_DISPLACE')
+        box_cap.prop(settings, "stamp_projection")
+        if settings.stamp_projection == 'VIEW':
+            box_cap.label(text="Orbit to face the detail head-on.", icon='INFO')
         box_cap.prop(settings, "stamp_alpha_name")
         box_cap.prop(settings, "stamp_resolution")
         box_cap.prop(settings, "stamp_padding")

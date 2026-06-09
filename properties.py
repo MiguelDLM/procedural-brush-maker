@@ -291,6 +291,16 @@ class BrushMakerSettings(bpy.types.PropertyGroup):
         description="How to choose which faces of the active mesh are captured"
     )
 
+    stamp_projection: bpy.props.EnumProperty(
+        name="Projection",
+        items=[
+            ('VIEW', "Current View", "Project along the current viewport camera direction. Orbit so you look straight at the detail, then capture. Robust — recommended"),
+            ('NORMAL', "Average Normal", "Project along the average (area-weighted) normal of the region. Best for a flat, isolated patch; can fail on curved regions or the whole object"),
+        ],
+        default='VIEW',
+        description="Direction from which the surface height is captured"
+    )
+
     stamp_alpha_name: bpy.props.StringProperty(
         name="Alpha Name",
         default="Stamp_Alpha",

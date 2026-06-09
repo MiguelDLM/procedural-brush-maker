@@ -619,10 +619,10 @@ class BRUSHMAKER_OT_capture_stamp(bpy.types.Operator):
         vmap = {}
         verts = []
         polys = []
-        avg_n = Vector((0.0, 0.0, 0.0))
+        avg_n = Vector((0.0, 0.0, 0.0))  # area-weighted region normal
         for i in face_idxs:
             p = mesh.polygons[i]
-            avg_n += (normal_mat @ p.normal)
+            avg_n += (normal_mat @ p.normal) * p.area
             local = []
             for vid in p.vertices:
                 ci = vmap.get(vid)
@@ -638,12 +638,22 @@ class BRUSHMAKER_OT_capture_stamp(bpy.types.Operator):
 
         if avg_n.length < 1e-6:
             avg_n = Vector((0.0, 0.0, 1.0))
-        N = avg_n.normalized()
+        region_n = avg_n.normalized()
+
+        # Projection basis (N = axis the grid looks down; rays travel along -N)
+        rv3d = getattr(context, "region_data", None)
+        if settings.stamp_projection == 'VIEW' and rv3d is not None:
+            view_rot = rv3d.view_rotation
+            N = (view_rot @ Vector((0.0, 0.0, 1.0))).normalized()  # toward viewer
+            T = (view_rot @ Vector((1.0, 0.0, 0.0))).normalized()  # screen right
+            B = (view_rot @ Vector((0.0, 1.0, 0.0))).normalized()  # screen up
+        else:
+            N = region_n
+            ref = Vector((0.0, 0.0, 1.0)) if abs(N.z) < 0.9 else Vector((1.0, 0.0, 0.0))
+            T = ref.cross(N).normalized()
+            B = N.cross(T).normalized()
 
         center = sum(verts, Vector((0.0, 0.0, 0.0))) / len(verts)
-        ref = Vector((0.0, 0.0, 1.0)) if abs(N.z) < 0.9 else Vector((1.0, 0.0, 0.0))
-        T = ref.cross(N).normalized()
-        B = N.cross(T).normalized()
 
         us = [(p - center).dot(T) for p in verts]
         vs = [(p - center).dot(B) for p in verts]
@@ -675,6 +685,7 @@ class BRUSHMAKER_OT_capture_stamp(bpy.types.Operator):
         self._heights = [None] * (res * res)
         self._hit_min = float('inf')
         self._hit_max = float('-inf')
+        self._hit_count = 0
         self._row = 0
         # Cast roughly this many rays per timer tick to stay responsive
         self._batch_rows = max(1, 6000 // res)
@@ -690,6 +701,7 @@ class BRUSHMAKER_OT_capture_stamp(bpy.types.Operator):
         neg_N = -N
         heights = self._heights
         hit_min, hit_max = self._hit_min, self._hit_max
+        hits = self._hit_count
 
         end = min(self._row + n_rows, res)
         for y in range(self._row, end):
@@ -703,12 +715,14 @@ class BRUSHMAKER_OT_capture_stamp(bpy.types.Operator):
                     continue
                 h = (loc - center).dot(N)
                 heights[base + x] = h
+                hits += 1
                 if h < hit_min:
                     hit_min = h
                 if h > hit_max:
                     hit_max = h
         self._row = end
         self._hit_min, self._hit_max = hit_min, hit_max
+        self._hit_count = hits
 
     # ---- Convert the height buffer into an image + brush ----
     def _build_and_save(self, context):
@@ -792,12 +806,22 @@ class BRUSHMAKER_OT_capture_stamp(bpy.types.Operator):
         if self._hit_max <= self._hit_min:
             self.report({'ERROR'}, "No surface was hit. Check the region faces and their normals.")
             return {'CANCELLED'}
+
+        coverage = self._hit_count / (self._res * self._res) * 100.0
+        # Low coverage usually means a grazing projection (a thin streak)
+        if coverage < 8.0:
+            self.report({'WARNING'},
+                        f"Only {coverage:.0f}% of the stamp was hit — the projection is "
+                        f"grazing the surface. Switch Projection to 'Current View' and look "
+                        f"straight at the detail, then capture again.")
+            return {'CANCELLED'}
+
         ok, fmsg = self._build_and_save(context)
         if not ok:
             self.report({'ERROR'}, fmsg)
             return {'CANCELLED'}
         note = " (whole object — isolate a Face Set for a smaller region)" if self._whole else ""
-        self.report({'INFO'}, f"Stamp {fmsg}{note}")
+        self.report({'INFO'}, f"Stamp {fmsg} ({coverage:.0f}% coverage){note}")
         return {'FINISHED'}
 
     # ---- Entry points ----
