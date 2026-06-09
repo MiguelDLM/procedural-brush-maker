@@ -1,8 +1,29 @@
-# Brush Maker (Blender 5.0+ Extension)
+# Procedural Brush Maker (Blender 5.0+ Extension)
 
-**Brush Maker** is a Blender extension designed for Blender 5.0 and newer. It automates the process of batch-creating and organizing custom sculpting brushes from alpha texture images. 
+<p align="center">
+  <img src="image.png" alt="Brush Maker Preview" width="100%">
+</p>
 
-Rather than manually importing textures, setting up brush types, defining falloff, adjusting mapping modes, and marking brushes as assets one-by-one, **Brush Maker** does all of this in a single click from a user-friendly UI panel in the 3D Viewport.
+<p align="center">
+  <a href="https://github.com/MiguelDLM/procedural-brush-maker/releases">
+    <img src="https://img.shields.io/github/v/release/MiguelDLM/procedural-brush-maker?style=for-the-badge&logo=github" alt="GitHub release (latest by date)">
+  </a>
+  <a href="https://github.com/MiguelDLM/procedural-brush-maker/releases">
+    <img src="https://img.shields.io/github/downloads/MiguelDLM/procedural-brush-maker/total?style=for-the-badge&logo=github&color=blue" alt="GitHub all releases">
+  </a>
+  <a href="https://www.blender.org/">
+    <img src="https://img.shields.io/badge/Blender-5.0%2B-orange?style=for-the-badge&logo=blender" alt="Blender Version">
+  </a>
+  <a href="https://www.gnu.org/licenses/gpl-3.0">
+    <img src="https://img.shields.io/badge/License-GPLv3-blue?style=for-the-badge" alt="License: GPL v3">
+  </a>
+</p>
+
+---
+
+**Brush Maker** is a Blender extension designed for Blender 5.0 and newer. It automates the process of batch-creating, capturing, and organizing custom sculpting brushes from alpha textures, heightmaps, and procedural patterns.
+
+Rather than manually importing textures, setting up brush types, defining falloff, adjusting mapping modes, baking stamps, and marking brushes as assets one-by-one, **Brush Maker** does all of this in a single click from a user-friendly UI panel in the 3D Viewport.
 
 ---
 
@@ -42,11 +63,11 @@ If you want to modify, run, or develop the extension locally:
 
 > [!WARNING]
 > **Python Module Naming & Hyphens (Folder Renaming Required)**
-> Python module names cannot contain hyphens (`-`). Because the workspace directory is named `brush-maker`, VS Code's Blender Development extension creates a symlink named `brush-maker` on disk. Blender's extension loader skips this folder with the warning: `is not a supported module name, skipping`.
+> Python module names cannot contain hyphens (`-`). If your workspace directory is named `brush-maker`, VS Code's Blender Development extension will link it as `brush-maker`. Blender's extension loader skips this folder with the warning: `is not a supported module name, skipping`.
 > 
 > **To resolve this, you must rename your project folder on disk to use an underscore:**
 > 1. Close VS Code.
-> 2. Rename the directory from `/path/to/brush_maker` to `/path/to/brush_maker`.
+> 2. Rename the directory from `/path/to/brush-maker` to `/path/to/brush_maker`.
 > 3. Open the renamed folder `/path/to/brush_maker` in VS Code.
 > 4. Start the Blender Development link. It will now load successfully.
 
@@ -55,15 +76,15 @@ To avoid constantly re-zipping the extension during development, you can registe
 1. Open Blender 5.0+.
 2. Go to **Edit > Preferences > System**.
 3. Under the **File Paths** section, find **Asset Libraries**.
-4. In the **Extensions** section of preferences, click the gear icon and add a **Local Repository pointing directly to your local development folder (e.g. `/path/to/brush_maker`).
+4. In the **Extensions** section of preferences, click the gear icon and add a **Local Repository** pointing directly to your local development folder (e.g. `/path/to/brush_maker`).
 5. You can now enable and reload the extension on-the-fly.
 
 ### 2. File Structure
-*   [blender_manifest.toml](file:///path/to/brush_maker/blender_manifest.toml): Manifest file containing extension metadata, minimum Blender version, license, and required permissions (`files`).
-*   [__init__.py](file:///path/to/brush_maker/__init__.py): Entry point for registration and submodule reloading.
-*   [properties.py](file:///path/to/brush_maker/properties.py): Handles property registrations (dynamic asset libraries search, settings inputs, file list collection).
-*   [operators.py](file:///path/to/brush_maker/operators.py): Implements scanning directories, batch importing images, applying brush configurations, and marking/saving assets.
-*   [ui.py](file:///path/to/brush_maker/ui.py): Custom UIList draw methods and 3D Viewport sidebar panel layout.
+*   [blender_manifest.toml](blender_manifest.toml): Manifest file containing extension metadata, minimum Blender version, license, and required permissions (`files`).
+*   [__init__.py](__init__.py): Entry point for registration and submodule reloading.
+*   [properties.py](properties.py): Handles property registrations (dynamic asset libraries search, settings inputs, file list collection).
+*   [operators.py](operators.py): Implements scanning directories, batch importing images, applying brush configurations, and marking/saving assets.
+*   [ui.py](ui.py): Custom UIList draw methods and 3D Viewport sidebar panel layout.
 
 ### 3. Packaging Command
 To package your extension for release, run Blender in command-line mode:
