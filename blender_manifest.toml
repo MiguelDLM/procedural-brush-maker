@@ -1,12 +1,12 @@
 schema_version = "1.0.0"
-id = "brush_maker"
+id = "procbrush"
 version = "1.0.0"
-name = "Brush Maker"
-tagline = "Automate creating custom sculpt brushes from folders of alpha textures"
+name = "ProcBrush"
+tagline = "Procedural sculpt brush maker"
 maintainer = "MiguelDLM"
 type = "add-on"
-website = "https://github.com/miguel/brush-maker"
-tags = ["Sculpting", "Painting", "Asset Browser", "Workflow"]
+website = "https://github.com/MiguelDLM/procedural-brush-maker"
+tags = ["Sculpting", "Workflow"]
 blender_version_min = "5.0.0"
 license = [
     "SPDX:GPL-3.0-or-later",

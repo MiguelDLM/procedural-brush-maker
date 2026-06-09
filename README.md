@@ -1,5 +1,3 @@
-# Procedural Brush Maker (Blender 5.0+ Extension)
-
 <p align="center">
   <img src="image.png" alt="Brush Maker Preview" width="100%">
 </p>
@@ -21,9 +19,9 @@
 
 ---
 
-**Brush Maker** is a Blender extension designed for Blender 5.0 and newer. It automates the process of batch-creating, capturing, and organizing custom sculpting brushes from alpha textures, heightmaps, and procedural patterns.
+**ProcBrush** is a Blender extension designed for Blender 5.0 and newer. It automates the process of batch-creating, capturing, and organizing custom sculpting brushes from alpha textures, heightmaps, and procedural patterns.
 
-Rather than manually importing textures, setting up brush types, defining falloff, adjusting mapping modes, baking stamps, and marking brushes as assets one-by-one, **Brush Maker** does all of this in a single click from a user-friendly UI panel in the 3D Viewport.
+Rather than manually importing textures, setting up brush types, defining falloff, adjusting mapping modes, baking stamps, and marking brushes as assets one-by-one, **ProcBrush** does all of this in a single click from a user-friendly UI panel in the 3D Viewport.
 
 ---
 
@@ -61,16 +59,6 @@ Because this is a modern Blender extension, you can install it using Blender's n
 
 If you want to modify, run, or develop the extension locally:
 
-> [!WARNING]
-> **Python Module Naming & Hyphens (Folder Renaming Required)**
-> Python module names cannot contain hyphens (`-`). If your workspace directory is named `brush-maker`, VS Code's Blender Development extension will link it as `brush-maker`. Blender's extension loader skips this folder with the warning: `is not a supported module name, skipping`.
-> 
-> **To resolve this, you must rename your project folder on disk to use an underscore:**
-> 1. Close VS Code.
-> 2. Rename the directory from `/path/to/brush-maker` to `/path/to/brush_maker`.
-> 3. Open the renamed folder `/path/to/brush_maker` in VS Code.
-> 4. Start the Blender Development link. It will now load successfully.
-
 ### 1. Linking Directory to Blender
 To avoid constantly re-zipping the extension during development, you can register the development folder directly as a local repository:
 1. Open Blender 5.0+.
@@ -99,7 +87,7 @@ This generates a `.zip` file named `brush_maker-1.0.0.zip` ready for distributio
 
 1. Enter **Sculpt Mode** (or **Edit Mode**, required for the Stamp tab) in the 3D Viewport.
 2. Open the Sidebar by pressing **`N`** on your keyboard.
-3. Click on the **Brush Maker** tab.
+3. Click on the **ProcBrush** tab.
 4. Select one of the three tabs at the top of the panel:
 
 ### Tab 1: Import Files
@@ -127,7 +115,7 @@ Capture real surface detail from a scanned/sculpted mesh into an alpha + brush.
    * Paint one with the **Draw Face Sets** tool (in the toolbar, `T`), painting over the cracks/pores/detail; or
    * Use **Face Sets ▸ Init Face Sets** in the header menu and pick a method (e.g. *Face Set From Visible*, *By Normals*).
 3. **Isolate that Face Set:** hover the mouse over it and press **`Shift+H`** (*Hide Inactive Face Sets*). The rest of the mesh hides, leaving only your region visible. (Plain `H` does the opposite — it *hides* the hovered face set; `Alt+H` shows everything again.) Note: this needs at least two Face Sets (your painted one plus the default rest); if the whole mesh is a single Face Set there is nothing to isolate.
-4. Open the **N** sidebar ▸ **Brush Maker** ▸ **Stamp** tab. With **Region Source = Visible / Face Set**, the panel shows how many faces are visible (your isolated region).
+4. Open the **N** sidebar ▸ **ProcBrush** ▸ **Stamp** tab. With **Region Source = Visible / Face Set**, the panel shows how many faces are visible (your isolated region).
 5. Set **Projection**:
    * **Current View (recommended):** orbit the viewport so you are looking **straight at the detail, head-on**. The capture is taken from that camera angle. This always works, even on curved regions.
    * **Average Normal:** projects along the region's average normal — only reliable for a flat, isolated patch.
