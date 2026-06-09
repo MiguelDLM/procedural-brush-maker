@@ -7,6 +7,7 @@ import mathutils
 from mathutils import Vector, noise
 
 _preview_collections = {}
+_import_preview_path = ""
 
 
 def _generate_proc_pixels(res, pattern, scale, detail, contrast, brightness, invert, use_fade, fade_power):
@@ -37,6 +38,83 @@ def _generate_proc_pixels(res, pattern, scale, detail, contrast, brightness, inv
                 val = (val_x + val_y) / 2.0
             elif pattern == 'GRADIENT':
                 val = 1.0 - min(dist, 1.0)
+            elif pattern == 'CRACKS':
+                try:
+                    distances, _ = noise.voronoi(pos_vec)
+                    edge = distances[1] - distances[0]
+                    crack_w = max(0.02, 0.2 / max(contrast, 0.1))
+                    val = min(edge / crack_w, 1.0)
+                except Exception:
+                    val = 0.5
+            elif pattern == 'SCALES':
+                row = math.floor(ny * scale)
+                stagger = 0.5 if row % 2 else 0.0
+                col = math.floor(nx * scale - stagger)
+                cx = (col + 0.5 + stagger) / scale
+                cy = (row + 0.5) / scale
+                # Per-scale height variation via deterministic noise
+                h_seed = Vector((col * 0.371 + row * 0.519, col * 0.241 + row * 0.683, 0.0))
+                height_var = (noise.noise(h_seed) + 1.0) * 0.5
+                dx = (nx - cx) * scale
+                dy = (ny - cy) * scale * 1.3
+                d_sc = math.sqrt(dx * dx + dy * dy)
+                t = max(0.0, 1.0 - d_sc * 1.4)
+                t = t * t * (3.0 - 2.0 * t)
+                val = t * (0.45 + height_var * 0.55)
+            elif pattern == 'HAIR':
+                # Two interleaved frequencies + per-strand amplitude variation
+                p1 = noise.noise(Vector((coord_y * 0.3, 0.0, 0.11))) * detail * 0.13
+                p2 = noise.noise(Vector((coord_y * 0.3, 0.0, 0.87))) * detail * 0.09
+                amp = (noise.noise(Vector((nx * scale * 0.7, coord_y * 0.05, 0.4))) + 1.0) / 2.0
+                s1 = (math.sin((nx + p1) * scale * math.pi * 2) + 1.0) / 2.0
+                s2 = (math.sin((nx + p2) * scale * 1.13 * math.pi * 2) + 1.0) / 2.0
+                val = max(s1, s2) * (0.4 + amp * 0.6)
+                val = math.pow(max(val, 0.0), 2.2 + detail * 0.15)
+            elif pattern == 'PORES':
+                try:
+                    distances, _ = noise.voronoi(pos_vec)
+                    t = max(0.0, 1.0 - distances[0] * 2.2)
+                    val = t * t
+                except Exception:
+                    val = 0.5
+            elif pattern == 'BRICKS':
+                mortar = max(0.02, detail * 0.012)
+                aspect = 2.2
+                gy = ny * scale
+                brow = math.floor(gy)
+                bstagger = 0.5 if brow % 2 else 0.0  # half-brick offset in gx space
+                gx = nx * scale * aspect - bstagger
+                bcol = math.floor(gx)
+                lx = gx - bcol
+                ly = gy - brow
+                if lx < mortar or lx > 1.0 - mortar or ly < mortar or ly > 1.0 - mortar:
+                    val = 0.0
+                else:
+                    seed_v = Vector((bcol * 0.271 + brow * 0.419, bcol * 0.193 + brow * 0.673, 0.0))
+                    val = 0.72 + (noise.noise(seed_v) + 1.0) * 0.14
+            elif pattern == 'BUMPS':
+                try:
+                    distances, _ = noise.voronoi(pos_vec)
+                    t = max(0.0, 1.0 - distances[0] * 2.0)
+                    val = t * t * (3.0 - 2.0 * t)
+                except Exception:
+                    val = 0.5
+            elif pattern == 'WAVES':
+                val = (math.sin(dist * scale * math.pi * 2) + 1.0) / 2.0
+                val = math.pow(max(val, 0.0), 1.0 + detail * 0.25)
+            elif pattern == 'SCRATCHES':
+                n = max(1, detail)
+                spread = min(1.2, n * 0.28)
+                val = 0.0
+                for i in range(n):
+                    cx_s = ((i / max(n - 1, 1)) - 0.5) * spread * 2.0 if n > 1 else 0.0
+                    si = float(i) * 0.631
+                    bend = noise.noise(Vector((ny * 0.85, si, 0.0))) * 0.10
+                    w_var = 0.8 + noise.noise(Vector((ny * 2.2, si + 0.5, 0.0))) * 0.35
+                    dx = abs(nx - cx_s - bend) * scale * 3.0 / w_var
+                    line_val = max(0.0, 1.0 - dx)
+                    val = max(val, line_val)
+                val = val * val
             val = (val - 0.5) * contrast + 0.5 + brightness
             val = min(max(val, 0.0), 1.0)
             if invert:
@@ -399,8 +477,8 @@ class BRUSHMAKER_OT_preview_procedural(bpy.types.Operator):
 
 
 def register():
-    pcoll = bpy.utils.previews.new()
-    _preview_collections["proc"] = pcoll
+    _preview_collections["proc"] = bpy.utils.previews.new()
+    _preview_collections["import"] = bpy.utils.previews.new()
 
     bpy.utils.register_class(BRUSHMAKER_OT_scan_directory)
     bpy.utils.register_class(BRUSHMAKER_OT_generate_brushes)

@@ -5,10 +5,9 @@ class BRUSHMAKER_UL_file_list(bpy.types.UIList):
     """Custom UI list for displaying scanned alpha files with checkbox toggles."""
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname):
         row = layout.row(align=True)
-        # Use simple alignment for checkbox and text
-        split = row.split(factor=0.15)
-        split.prop(item, "selected", text="", emboss=False)
-        split.prop(item, "name", text="", emboss=False)
+        chk_icon = 'CHECKBOX_HLT' if item.selected else 'CHECKBOX_DEHLT'
+        row.prop(item, "selected", text="", icon=chk_icon, emboss=False)
+        row.label(text=item.name)
 
 class BRUSHMAKER_PT_sidebar_panel(bpy.types.Panel):
     """Sidebar panel for the Brush Maker tools in the 3D Viewport."""
@@ -61,13 +60,37 @@ class BRUSHMAKER_PT_sidebar_panel(bpy.types.Panel):
                 )
                 
                 # Selection Utilities
+                n_sel = sum(1 for f in files if f.selected)
                 row = box.row(align=True)
                 row.operator("brushmaker.select_all", text="All")
                 row.operator("brushmaker.select_none", text="None")
                 row.operator("brushmaker.invert_selection", text="Invert")
+                row.label(text=f"{n_sel}/{len(files)}")
                 
                 layout.separator()
-                
+
+                # --- Alpha Preview ---
+                idx = scene.brush_maker_files_index
+                if 0 <= idx < len(files):
+                    sel = files[idx]
+                    if sel.filepath:
+                        pcoll = _op._preview_collections.get("import")
+                        if pcoll is not None:
+                            if sel.filepath not in pcoll:
+                                try:
+                                    pcoll.load(sel.filepath, sel.filepath, 'IMAGE')
+                                except Exception:
+                                    pass
+                            thumb = pcoll.get(sel.filepath)
+                            if thumb:
+                                box_prev = layout.box()
+                                box_prev.label(text=sel.name, icon='IMAGE_DATA')
+                                row_img = box_prev.row()
+                                row_img.alignment = 'CENTER'
+                                row_img.template_icon(icon_value=thumb.icon_id, scale=8.0)
+
+                layout.separator()
+
                 # --- Configuration Panel ---
                 box_cfg = layout.box()
                 box_cfg.label(text="Brush Template & Settings", icon='TOOL_SETTINGS')
@@ -162,7 +185,7 @@ class BRUSHMAKER_PT_sidebar_panel(bpy.types.Panel):
             if settings.proc_pattern_type != 'GRADIENT':
                 col_params.prop(settings, "proc_scale")
                 
-            if settings.proc_pattern_type in {'TURBULENCE'}:
+            if settings.proc_pattern_type in {'TURBULENCE', 'HAIR', 'BRICKS', 'WAVES', 'SCRATCHES'}:
                 col_params.prop(settings, "proc_detail")
                 
             col_params.prop(settings, "proc_contrast")

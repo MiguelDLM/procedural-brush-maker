@@ -190,11 +190,19 @@ class BrushMakerSettings(bpy.types.PropertyGroup):
     proc_pattern_type: bpy.props.EnumProperty(
         name="Pattern Type",
         items=[
-            ('NOISE', "Noise (Perlin)", "Standard Perlin Noise"),
-            ('VORONOI', "Voronoi (Cells)", "Voronoi cellular crack/scale texture"),
-            ('TURBULENCE', "Turbulence (Fractal)", "Multi-octave soft fractal turbulence"),
-            ('STRIPES', "Stripes (Sine)", "Sine wave pattern in X/Y coordinates"),
-            ('GRADIENT', "Radial Gradient", "Simple circular radial gradient"),
+            ('NOISE',       "Noise (Perlin)",    "Smooth organic Perlin noise — general purpose base"),
+            ('TURBULENCE',  "Turbulence",        "Multi-octave fractal noise — rough stone, terrain"),
+            ('VORONOI',     "Voronoi (Cells)",   "Voronoi cell interiors — pebbles, cobblestone"),
+            ('CRACKS',      "Cracks",            "Voronoi cell edges — cracked mud, stone seams, scales outline"),
+            ('BUMPS',       "Bumps / Nodules",   "Smooth round Voronoi bumps — warts, skin nodules, cobblestone"),
+            ('PORES',       "Pores / Skin",      "Dense fine Voronoi bumps — skin pores, organic surface"),
+            ('SCALES',      "Scales",            "Staggered oval bumps — fish or reptile scales, roof tiles"),
+            ('BRICKS',      "Bricks / Tiles",    "Staggered rectangular grid with mortar — bricks, stone tiles"),
+            ('HAIR',        "Hair / Fiber",      "Directional wavy stripes — hair, fur, wood grain, fabric"),
+            ('WAVES',       "Waves / Rings",     "Concentric sine rings — ripples, tree rings, fingerprints"),
+            ('SCRATCHES',   "Scratches / Claws", "N parallel curved lines with width variation — claw marks, cuts"),
+            ('STRIPES',     "Diamond / Floor",   "Sine wave in X+Y — diamond tiles, floor patterns, chainmail base"),
+            ('GRADIENT',    "Radial Gradient",   "Simple circular radial gradient — smooth rounded stamp"),
         ],
         default='NOISE',
         update=_proc_preview_update,
@@ -228,7 +236,7 @@ class BrushMakerSettings(bpy.types.PropertyGroup):
         min=1,
         max=8,
         update=_proc_preview_update,
-        description="Number of layered octaves for fractal/turbulence noise"
+        description="Turbulence: octaves — Hair: waviness — Bricks: mortar thickness — Waves: ring sharpness"
     )
 
     proc_contrast: bpy.props.FloatProperty(
