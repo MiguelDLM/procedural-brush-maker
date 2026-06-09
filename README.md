@@ -105,7 +105,7 @@ Capture real surface detail from a scanned/sculpted mesh into an alpha + brush.
 2. **Create a Face Set over the area you want to capture.** A Face Set is just a named group of faces. Easiest ways:
    * Paint one with the **Draw Face Sets** tool (in the toolbar, `T`), painting over the cracks/pores/detail; or
    * Use **Face Sets ▸ Init Face Sets** in the header menu and pick a method (e.g. *Face Set From Visible*, *By Normals*).
-3. **Isolate that Face Set:** hover the mouse over it and press **`H`**. The rest of the mesh hides, leaving only your region visible. (Press `Alt+H` to unhide everything later.)
+3. **Isolate that Face Set:** hover the mouse over it and press **`Shift+H`** (*Hide Inactive Face Sets*). The rest of the mesh hides, leaving only your region visible. (Plain `H` does the opposite — it *hides* the hovered face set; `Alt+H` shows everything again.) Note: this needs at least two Face Sets (your painted one plus the default rest); if the whole mesh is a single Face Set there is nothing to isolate.
 4. Open the **N** sidebar ▸ **Brush Maker** ▸ **Stamp** tab. With **Region Source = Visible / Face Set**, the panel shows how many faces are visible (your isolated region).
 5. Set **Projection**:
    * **Current View (recommended):** orbit the viewport so you are looking **straight at the detail, head-on**. The capture is taken from that camera angle. This always works, even on curved regions.
@@ -118,5 +118,5 @@ Capture real surface detail from a scanned/sculpted mesh into an alpha + brush.
 
 **Region Source** alternatives:
 *   **Visible / Face Set:** captures the currently visible faces (the isolated Face Set). If nothing is isolated, the whole object is captured.
-*   **Face Selection (Edit Mode):** captures the faces selected in Edit Mode.
+*   **Face Selection (Edit Mode) — simplest & most reliable:** if isolating Face Sets gives you trouble, just enter **Edit Mode**, switch to **Face select** (`3`), select the faces you want, set **Region Source = Face Selection**, and capture. No hiding/isolating required — exactly the selected faces are used.
 

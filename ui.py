@@ -306,8 +306,8 @@ class BRUSHMAKER_PT_sidebar_panel(bpy.types.Panel):
                 box_src.label(text=f"{n_vis} visible faces (isolated)", icon='HIDE_OFF')
             else:
                 box_src.label(text="Nothing isolated — whole object.", icon='INFO')
-            box_src.label(text="In Sculpt: make a Face Set,", icon='BLANK1')
-            box_src.label(text="hover it and press H to isolate.", icon='BLANK1')
+            box_src.label(text="In Sculpt: make a Face Set, hover", icon='BLANK1')
+            box_src.label(text="it and press Shift+H to isolate.", icon='BLANK1')
 
         layout.separator()
 
